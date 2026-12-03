@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Update go-redis to v9.24.1: a Redis server or proxy that announces a reply larger than 32 MiB no longer makes embisto allocate that much before the data arrives.
+- Update Huma to v2.41.0, gen2brain/vpx to v0.4.1, golang.org/x/image to v0.48.0, golang.org/x/net to v0.63.0, golang.org/x/sync to v0.25.0 and golang.org/x/text to v0.44.0. The OpenAPI spec is unchanged.
+
 ## [0.3.0] - 2026-11-03
 
 ### Added
