@@ -9,6 +9,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Update go-redis to v9.24.1: a Redis server or proxy that announces a reply larger than 32 MiB no longer makes embisto allocate that much before the data arrives.
 - Update Huma to v2.41.0, gen2brain/vpx to v0.4.1, golang.org/x/image to v0.48.0, golang.org/x/net to v0.63.0, golang.org/x/sync to v0.25.0 and golang.org/x/text to v0.44.0. The OpenAPI spec is unchanged.
 
+### Security
+
+- Release archives are built with Go 1.27.4, set by the `toolchain` line of `go.mod`. The v0.3.0 archives were built with Go 1.27.0 and carry standard-library vulnerabilities fixed since, among them HTTP/2 and HTTP/1 server crashes, unbounded `Range` header parsing and compromised intermediate certificates that `crypto/x509` did not distrust. The v0.3.0 image was built with Go 1.27.3 and carries one of them, GO-2026-6859.
+- CI runs govulncheck on every pull request, every push to main and weekly.
+
 ## [0.3.0] - 2026-11-03
 
 ### Added
