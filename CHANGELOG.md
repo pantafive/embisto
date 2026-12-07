@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- The release image is also published on Docker Hub as `pantafive/embisto`, with the same tags as on ghcr.io.
+
 ### Changed
 
 - Update go-redis to v9.24.1: a Redis server or proxy that announces a reply larger than 32 MiB no longer makes embisto allocate that much before the data arrives.
