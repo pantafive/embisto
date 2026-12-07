@@ -1,8 +1,8 @@
 name: Release
 
 # A tag v* publishes the release: static binaries for linux, darwin and windows on amd64 and arm64, and a multi-arch
-# image tagged with the version, and for a release that is not a pre-release with major.minor and latest. The notes
-# are the version's section of CHANGELOG.md.
+# image on ghcr.io and Docker Hub tagged with the version, and for a release that is not a pre-release with major.minor
+# and latest; such a release also copies the README to Docker Hub. The notes are the version's section of CHANGELOG.md.
 
 on:
   push:
@@ -75,10 +75,16 @@ jobs:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      with:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
     - id: meta
       uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       with:
-        images: ghcr.io/pantafive/embisto
+        images: |
+          ghcr.io/pantafive/embisto
+          docker.io/pantafive/embisto
         # latest=auto adds latest, and the major.minor pattern its tag, only for a version that is not a pre-release.
         flavor: latest=auto
         tags: |
@@ -92,3 +98,18 @@ jobs:
         build-args: VERSION=${{ steps.meta.outputs.version }}
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+
+    # Docker Hub shows the README of the newest release. The action completes relative Markdown links, not the
+    # picture's HTML, so the picture points at the tag's files on GitHub.
+    - name: Point the README's picture at GitHub
+      if: ${{ !contains(github.ref_name, '-') }}
+      run: sed -i -E "s#(src|srcset)=\"docs/#\1=\"https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_REF_NAME}/docs/#g" README.md
+    # Changing a Docker Hub description needs a token with the delete scope.
+    - uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+      if: ${{ !contains(github.ref_name, '-') }}
+      with:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
+        repository: pantafive/embisto
+        short-description: ${{ github.event.repository.description }}
+        enable-url-completion: true
