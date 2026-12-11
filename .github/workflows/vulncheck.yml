@@ -1,0 +1,30 @@
+name: Vulncheck
+
+# govulncheck on every pull request, every push to main and every Monday, since an advisory can name code that has not
+# changed. It fails only on a vulnerability the code reaches, in a module or in the standard library of the Go that
+# setup-go installs from go.mod's toolchain line, the Go the release is built with.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+  - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vulncheck-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    - run: go version
+    - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
