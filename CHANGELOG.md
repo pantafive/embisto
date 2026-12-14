@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- The quickstart and the template example pull the image from Docker Hub as `pantafive/embisto:latest`; ghcr.io stays as an alternative.
+
+### Security
+
+- Release archives and the image are built with Go 1.27.5, which fixes six standard-library vulnerabilities reachable in 1.27.4, among them ones in `net/http` and `encoding/json`. The image build follows the `toolchain` line of `go.mod`.
+
 ## [0.3.1] - 2026-12-07
 
 ### Added
