@@ -16,9 +16,11 @@
 Run the server and ask it about a page:
 
 ```sh
-docker run --rm -p 8080:8080 ghcr.io/pantafive/embisto:main
+docker run --rm -p 8080:8080 pantafive/embisto:latest
 curl 'localhost:8080/v1/preview?url=https://go.dev/blog/'
 ```
+
+<sub>The image is also on GitHub's registry as `ghcr.io/pantafive/embisto`, where `:main` follows the main branch.</sub>
 
 ```json
 {

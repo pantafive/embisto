@@ -49,7 +49,7 @@ Each template is run on four cards: a full one with thumbnails, an empty one, on
 - `flutter.rfwtxt.tmpl`: a card in the text format of [Remote Flutter Widgets](https://pub.dev/packages/rfw). An app parses it at run time with `parseLibraryFile`, so the card changes without an app release, which a Dart snippet compiled into the app could not. It needs only `core.widgets` registered (`createCoreWidgets()`), and a tap sends the event `open` with the page's `url`. The goldens parse and render with rfw 1.9.1.
 
 ```sh
-docker run -p 8080:8080 -v "$PWD/examples/templates:/templates:ro" -e EMBISTO_TEMPLATES_DIR=/templates ghcr.io/pantafive/embisto:main
+docker run -p 8080:8080 -v "$PWD/examples/templates:/templates:ro" -e EMBISTO_TEMPLATES_DIR=/templates pantafive/embisto:latest
 curl 'localhost:8080/v1/preview?format=slack&url=github.com'
 ```
 
