@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-14
+
 ### Changed
 
 - The quickstart and the template example pull the image from Docker Hub as `pantafive/embisto:latest`; ghcr.io stays as an alternative.
@@ -114,7 +116,8 @@ The first release, retracted: its test data held third-party pictures.
 - Prometheus metrics, an OpenAPI spec with a reference page, and a debug page showing how a card was made.
 - The Go library behind the server: `embisto.New`, the `cache` layers, and the `card`, `sites`, `render` and `thumbs` packages.
 
-[Unreleased]: https://github.com/pantafive/embisto/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/pantafive/embisto/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/pantafive/embisto/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/pantafive/embisto/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/pantafive/embisto/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/pantafive/embisto/releases/tag/v0.2.0
