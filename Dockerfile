@@ -2,6 +2,9 @@
 # notices. Go cross-compiles for every target platform on the build host, so a multi-arch image needs no emulation.
 
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
+# The golang image sets GOTOOLCHAIN=local; auto makes the build use the toolchain line of go.mod, as setup-go does for the
+# release binaries.
+ENV GOTOOLCHAIN=auto
 ARG TARGETOS TARGETARCH
 # VERSION is what /healthz, the OpenAPI document and the User-Agent report, such as what git describe says; the build
 # context has no .git to read it from. Empty reports devel.

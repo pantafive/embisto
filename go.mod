@@ -2,7 +2,7 @@ module github.com/pantafive/embisto
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 // v0.1.0 held third-party pictures in its test data.
 retract v0.1.0
