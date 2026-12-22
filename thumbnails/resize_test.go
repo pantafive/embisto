@@ -194,3 +194,30 @@ func TestCostChargesATurnedPictureInItsStoredTerms(t *testing.T) {
 	turnedScaling := int64(32*320*200 + 20*320*160 + 4*320*160)
 	assert.Equal(t, turnedScaling-scaling, turned-upright)
 }
+
+// Every WebP was charged 4 bytes a pixel, what its decoded pixels take, while the decoder holds several times that at
+// its peak.
+func TestCostChargesAWebPWhatItsDecoderHolds(t *testing.T) {
+	const width, height = 100, 50
+	picture := image.NewNRGBA(image.Rect(0, 0, width, height))
+	var still, animated bytes.Buffer
+	require.NoError(t, webp.Encode(&still, picture))
+	require.NoError(t, webp.EncodeAll(&animated, &webp.WEBP{Image: []image.Image{picture, picture}, Delay: []int{100, 100}}))
+	tests := []struct {
+		name          string
+		file          []byte
+		bytesPerPixel int64
+	}{
+		{"still", still.Bytes(), 13},
+		{"animated", animated.Bytes(), 28},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cost, err := thumbnails.Cost(tt.file, thumbnails.Box{Width: 160, Mode: thumbnails.Fit}, 1_000_000)
+
+			require.NoError(t, err)
+			const scaling = 32 + 20 // CatmullRom's own and the output, as large as the source: nothing is enlarged
+			assert.Equal(t, (tt.bytesPerPixel+scaling)*width*height, cost)
+		})
+	}
+}

@@ -62,6 +62,10 @@ const (
 	encoderBytes = 16
 	// blockBytes is what image/jpeg keeps of an 8×8 block of a progressive JPEG between its scans: 64 int32s.
 	blockBytes = 256
+	// webpBytes and animatedWebPBytes are what the WebP decoder holds of a pixel at its peak, measured at up to 12.7
+	// and 27.4: planes and buffers of its own besides the picture and, for an animation, whole canvases.
+	webpBytes         = 13
+	animatedWebPBytes = 28
 )
 
 // plan is how a picture is made into its box: the part of the source kept, the size of an intermediate the source is
@@ -133,11 +137,11 @@ func fitted(width, height int, box Box) (int, int) {
 // progressive JPEG's coefficients, the scaling and, for a picture its orientation turns, the turned output. It fails
 // as resize would for a picture it refuses.
 func Cost(source []byte, box Box, maxPixels int) (int64, error) {
-	config, err := header(source, maxPixels)
+	config, kind, err := header(source, maxPixels)
 	if err != nil {
 		return 0, err
 	}
-	decoded := int64(config.Width) * int64(config.Height) * int64(bytesPerPixel(config.ColorModel))
+	decoded := int64(config.Width) * int64(config.Height) * int64(bytesPerPixel(kind, config.ColorModel))
 	frame, _ := jpegheader.Read(source)
 	decoded += coefficientBytes(frame)
 	turned := orientation(frame.Orientation)
@@ -170,8 +174,14 @@ func coefficientBytes(frame jpegheader.Header) int64 {
 	return int64(blockBytes) * int64(across) * int64(down) * int64(blocks)
 }
 
-// bytesPerPixel is what the decoder keeps a pixel of the colour model in.
-func bytesPerPixel(model color.Model) int {
+// bytesPerPixel is what the format's decoder holds of a pixel of the colour model.
+func bytesPerPixel(kind string, model color.Model) int {
+	if kind == string(WebP) {
+		if model == color.RGBAModel {
+			return animatedWebPBytes
+		}
+		return webpBytes
+	}
 	switch model {
 	case color.RGBA64Model, color.NRGBA64Model:
 		return 8
@@ -184,20 +194,20 @@ func bytesPerPixel(model color.Model) int {
 	}
 }
 
-func header(source []byte, maxPixels int) (image.Config, error) {
+func header(source []byte, maxPixels int) (image.Config, string, error) {
 	config, kind, err := image.DecodeConfig(bytes.NewReader(source))
 	if err != nil || !slices.Contains(formats, kind) {
-		return image.Config{}, ErrUnsupported
+		return image.Config{}, "", ErrUnsupported
 	}
 	if config.Width*config.Height > maxPixels {
-		return image.Config{}, fmt.Errorf("%w: %dx%d", ErrTooManyPixels, config.Width, config.Height)
+		return image.Config{}, "", fmt.Errorf("%w: %dx%d", ErrTooManyPixels, config.Width, config.Height)
 	}
-	return config, nil
+	return config, kind, nil
 }
 
 // resize decodes a picture of at most maxPixels, scales it into the box, never up, and encodes it.
 func resize(source []byte, box Box, maxPixels int, format Format) (resized, error) {
-	if _, err := header(source, maxPixels); err != nil {
+	if _, _, err := header(source, maxPixels); err != nil {
 		return resized{}, err
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(source))
