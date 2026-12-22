@@ -11,6 +11,7 @@ import (
 	"github.com/pantafive/embisto/internal/fetch"
 )
 
+// TestFreshnessOf: a max-age too long for a time.Duration, or for an int, read as zero, so its page was never cached.
 func TestFreshnessOf(t *testing.T) {
 	const date = "Tue, 13 Oct 2026 12:00:00 GMT"
 	tests := []struct {
@@ -20,6 +21,10 @@ func TestFreshnessOf(t *testing.T) {
 	}{
 		{"nothing said", http.Header{}, card.Freshness{}},
 		{"max-age", http.Header{"Cache-Control": {"public, max-age=600"}}, card.Freshness{MaxAge: 10 * time.Minute, Known: true}},
+		{"max-age longer than a duration holds", http.Header{"Cache-Control": {"max-age=31536000000"}}, card.Freshness{MaxAge: 1 << 31 * time.Second, Known: true}},
+		{"max-age longer than an int holds", http.Header{"Cache-Control": {"max-age=99999999999999999999"}}, card.Freshness{MaxAge: 1 << 31 * time.Second, Known: true}},
+		{"negative max-age longer than an int holds", http.Header{"Cache-Control": {"max-age=-99999999999999999999"}}, card.Freshness{Known: true}},
+		{"unreadable max-age", http.Header{"Cache-Control": {"max-age=soon"}}, card.Freshness{Known: true}},
 		{"s-maxage before max-age", http.Header{"Cache-Control": {"max-age=60, s-maxage=3600"}}, card.Freshness{MaxAge: time.Hour, Known: true}},
 		{"age taken off", http.Header{"Cache-Control": {"max-age=600"}, "Age": {"100"}}, card.Freshness{MaxAge: 500 * time.Second, Known: true}},
 		{"older than its max-age", http.Header{"Cache-Control": {"max-age=60"}, "Age": {"100"}}, card.Freshness{Known: true}},

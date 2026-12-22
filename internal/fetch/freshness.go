@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,16 +50,20 @@ func directivesOf(values []string) map[string]string {
 	return directives
 }
 
+// maxSeconds stands for any longer time, as RFC 9111, section 1.2.2, has it; a time.Duration holds it.
+const maxSeconds = 1 << 31
+
 func seconds(directives map[string]string, name string) (time.Duration, bool) {
 	raw, ok := directives[name]
 	if !ok {
 		return 0, false
 	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
+	// Out of range, n is the nearest int64.
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) || n < 0 {
 		return 0, true
 	}
-	return time.Duration(n) * time.Second, true
+	return time.Duration(min(n, maxSeconds)) * time.Second, true
 }
 
 // expires is Expires minus Date; false when either is missing, true and zero when Expires is not a date.
