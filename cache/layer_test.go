@@ -3,6 +3,7 @@ package cache_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -253,6 +254,27 @@ func TestPurgeDropsEveryVariantOfAURLOrJustOne(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []int{1, 2, 0, 3}, []int{one, rest, none, int(next.purges.Load())})
+}
+
+func TestTheCoreAndTheLayerRefuseAMalformedRequestAlike(t *testing.T) {
+	extractors := map[string]card.Extractor{
+		"core":  embisto.New(embisto.Defaults()),
+		"layer": cache.New(released(nil), memory(), options),
+	}
+	for name, extractor := range extractors {
+		for _, malformed := range []card.Options{{MaxWidth: -1}, {MaxHeight: -1}, {Language: "not a language"}} {
+			t.Run(fmt.Sprintf("%s %+v", name, malformed), func(t *testing.T) {
+				// An address the core refuses to fetch, so that nothing leaves the machine.
+				req := card.Request{URL: "http://127.0.0.1/", Options: malformed}
+
+				_, extracted := extractor.Extract(t.Context(), req)
+				_, purged := extractor.Purge(t.Context(), req)
+
+				assert.Equal(t, []card.Code{card.CodeInvalidRequest, card.CodeInvalidRequest},
+					[]card.Code{card.CodeOf(extracted), card.CodeOf(purged)})
+			})
+		}
+	}
 }
 
 // panicky is an extractor with a bug, as a layer of a library user's own may have.

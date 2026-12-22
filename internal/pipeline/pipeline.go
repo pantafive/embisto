@@ -114,12 +114,11 @@ func (p *Pipeline) Extract(ctx context.Context, req card.Request) (result card.R
 			result, failed = card.Result{}, &card.Error{Code: card.CodeInternal, Err: fmt.Errorf("panic: %v", recovered)} //nolint:err113 // the panic's own value
 		}
 	}()
-	parsed, err := target.Parse(req.URL)
+	parsed, language, err := target.Read(req)
 	if err != nil {
 		return card.Result{}, err //nolint:wrapcheck // the *card.Error is the contract
 	}
-	language := cmp.Or(target.Language(req.Options.Language), p.opts.Language)
-	ctx, cancel := context.WithTimeout(card.WithLanguage(ctx, language), p.opts.Timeout)
+	ctx, cancel := context.WithTimeout(card.WithLanguage(ctx, cmp.Or(language, p.opts.Language)), p.opts.Timeout)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
 	r := &run{stages: map[string]card.Freshness{}, optional: deadline.Add(-time.Duration(float64(p.opts.Timeout) * lastShare))}
@@ -141,7 +140,7 @@ func (p *Pipeline) Extract(ctx context.Context, req card.Request) (result card.R
 
 // Purge forgets what the home-page source remembers of the URL's site.
 func (p *Pipeline) Purge(ctx context.Context, req card.Request) (int, error) {
-	parsed, err := target.Parse(req.URL)
+	parsed, _, err := target.Read(req)
 	if err != nil {
 		return 0, err //nolint:wrapcheck // the *card.Error is the contract
 	}

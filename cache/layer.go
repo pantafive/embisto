@@ -318,14 +318,14 @@ type cacheKey struct {
 }
 
 // keyOf is the key of a request as the pipeline reads it: the URL normalized, the language canonical, so that equal
-// requests written differently share one entry. A URL the pipeline refuses is refused here too.
+// requests written differently share one entry. A request the pipeline refuses is refused here too.
 func keyOf(req card.Request) (cacheKey, error) {
-	parsed, err := target.Parse(req.URL)
+	parsed, language, err := target.Read(req)
 	if err != nil {
 		return cacheKey{}, err //nolint:wrapcheck // the *card.Error is the contract
 	}
 	opts := req.Options
-	opts.Language = target.Language(opts.Language)
+	opts.Language = language
 	url := sha256.Sum256([]byte(parsed.String()))
 	options, err := json.Marshal(opts)
 	if err != nil {
