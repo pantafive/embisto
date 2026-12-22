@@ -36,6 +36,7 @@ func TestFreshnessOf(t *testing.T) {
 		{"no-cache", http.Header{"Cache-Control": {"no-cache"}}, card.Freshness{Known: true}},
 		{"Expires against Date", http.Header{"Expires": {"Tue, 13 Oct 2026 14:00:00 GMT"}, "Date": {date}}, card.Freshness{MaxAge: 2 * time.Hour, Known: true}},
 		{"Expires that is no date", http.Header{"Expires": {"-1"}, "Date": {date}}, card.Freshness{Known: true}},
+		{"Expires at the zero date", http.Header{"Expires": {"Mon, 01 Jan 0001 00:00:00 GMT"}, "Date": {date}, "Age": {"100"}}, card.Freshness{Known: true}},
 		{"Expires without Date", http.Header{"Expires": {"Tue, 13 Oct 2026 14:00:00 GMT"}}, card.Freshness{}},
 		{"max-age before Expires", http.Header{"Cache-Control": {"max-age=60"}, "Expires": {"Tue, 13 Oct 2026 14:00:00 GMT"}, "Date": {date}}, card.Freshness{MaxAge: time.Minute, Known: true}},
 	}
