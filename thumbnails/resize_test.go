@@ -239,3 +239,16 @@ func TestResizeWorksOnTheCallersGoroutine(t *testing.T) {
 	metrics.Read(created)
 	assert.Equal(t, before, created[0].Value.Uint64())
 }
+
+// The limits go by the size the header states, and the decoder made a frame larger than that at the frame's own size.
+func TestResizeRefusesAWebPWhoseFrameIsLargerThanItsHeaderSays(t *testing.T) {
+	var frame bytes.Buffer
+	require.NoError(t, webp.Encode(&frame, image.NewNRGBA(image.Rect(0, 0, 64, 64))))
+	file := frame.Bytes()
+	require.Equal(t, "VP8X", string(file[12:16]))
+	file[24], file[27] = 31, 31 // the header's width and height, each less one
+
+	_, err := thumbnails.Resize(file, thumbnails.Box{Width: 160, Mode: thumbnails.Fit}, 1_000_000, thumbnails.Classic)
+
+	require.ErrorIs(t, err, thumbnails.ErrUnsupported)
+}

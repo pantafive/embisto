@@ -205,11 +205,11 @@ func header(source []byte, maxPixels int) (image.Config, string, error) {
 
 // resize decodes a picture of at most maxPixels, scales it into the box, never up, and encodes it.
 func resize(source []byte, box Box, maxPixels int, format Format) (resized, error) {
-	_, kind, err := header(source, maxPixels)
+	config, kind, err := header(source, maxPixels)
 	if err != nil {
 		return resized{}, err
 	}
-	decoded, err := decode(source, kind)
+	decoded, err := decode(source, kind, config.Width*config.Height)
 	if err != nil {
 		return resized{}, fmt.Errorf("%w: %w", ErrUnsupported, err)
 	}
@@ -221,10 +221,11 @@ func resize(source []byte, box Box, maxPixels int, format Format) (resized, erro
 	return encode(scaled)
 }
 
-// decode keeps the WebP codec on the caller's goroutine, so that a picture's work stays with its own request.
-func decode(source []byte, kind string) (image.Image, error) {
+// decode keeps the WebP codec on the caller's goroutine, so that a picture's work stays with its own request. A WebP
+// states its frame's size apart from the header's, so one whose frame has more pixels than the header said is refused.
+func decode(source []byte, kind string, pixels int) (image.Image, error) {
 	if kind == string(WebP) {
-		return webp.Decode(bytes.NewReader(source), webp.Options{Threads: 1}) //nolint:wrapcheck // resize wraps it
+		return webp.Decode(bytes.NewReader(source), webp.Options{Threads: 1, FrameSizeLimit: pixels}) //nolint:wrapcheck // resize wraps it
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(source))
 	return decoded, err //nolint:wrapcheck // resize wraps it
