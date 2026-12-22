@@ -51,14 +51,16 @@ func asking(ctx context.Context, previews card.Extractor) <-chan answer {
 	return answered
 }
 
-func TestAPreviewWaitsForASlotInOrderOfArrival(t *testing.T) {
+// TestAFreedSlotGoesToThePreviewAskedForLast: under a lasting overload, a queue in order of arrival serves mostly
+// clients that have left.
+func TestAFreedSlotGoesToThePreviewAskedForLast(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const took = 900 * time.Millisecond
 		previews := api.Limited(taking(took), 1)
 
 		first, second, third := asking(t.Context(), previews), asking(t.Context(), previews), asking(t.Context(), previews)
 
-		assert.Equal(t, []answer{{nil, took}, {nil, 2 * took}, {nil, 3 * took}}, []answer{<-first, <-second, <-third})
+		assert.Equal(t, []answer{{nil, took}, {nil, 3 * took}, {nil, 2 * took}}, []answer{<-first, <-second, <-third})
 	})
 }
 
@@ -93,6 +95,48 @@ func TestAPreviewBeyondTheQueueIsBusyAtOnce(t *testing.T) {
 		require.EqualError(t, beyond.err, "too many previews are being made")
 		assert.Zero(t, beyond.after)
 		assert.Equal(t, answer{nil, time.Minute}, later)
+	})
+}
+
+func TestAPreviewRefusedLeavesItsPlaceInTheQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		previews := api.Limited(taking(time.Minute), 1)
+		first := asking(t.Context(), previews)
+
+		for range 2 {
+			var queue [4]<-chan answer
+			for i := range queue {
+				queue[i] = asking(t.Context(), previews)
+			}
+			for _, each := range queue {
+				assert.Equal(t, api.PreviewWait, (<-each).after)
+			}
+		}
+		<-first
+	})
+}
+
+// TestASlotGivenAsAWaitEndsIsNotLost: the preview being made ends the other's wait just before it frees its slot.
+// Whether the slot is given before the wait has ended is up to chance, so it is tried many times.
+func TestASlotGivenAsAWaitEndsIsNotLost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var leave context.CancelFunc
+		previews := api.Limited(extractorFunc(func(context.Context, card.Request) (card.Result, error) {
+			time.Sleep(time.Second)
+			leave()
+			return card.Result{}, nil
+		}), 1)
+		for range 100 {
+			ctx, cancel := context.WithCancel(t.Context())
+			leave = cancel
+			first, second := asking(t.Context(), previews), asking(ctx, previews)
+			<-first
+			<-second
+
+			later := <-asking(t.Context(), previews)
+
+			require.Equal(t, answer{nil, time.Second}, later)
+		}
 	})
 }
 

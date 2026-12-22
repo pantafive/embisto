@@ -6,7 +6,7 @@ Every answer of `/v1/preview`, `/iframely` and `/oembed` carries `Cache-Control:
 
 For cacheable previews, identical requests that arrive at once make one fetch. In one instance this always holds: 500 requests for one URL fetch its page once. With `EMBISTO_CACHE_URL`, it holds across instances too:
 
-- The instance that first misses takes a lock in the shared cache (`SET NX PX`), makes the preview, writes it and frees the lock.
+- The instance that first misses takes a lock in the shared cache (`SET NX PX`), makes the preview, writes it and frees the lock. It holds the lock while it waits for a slot too, so when every instance is full, those asked for one URL answer `busy` one after another, two seconds apart, the last after up to some 17 seconds.
 - The others wait for the value, polling the cache.
 - An instance that waits longer than the lock's 15 seconds makes the preview itself rather than fail; the lock of a holder that crashed expires after the same 15 seconds.
 
