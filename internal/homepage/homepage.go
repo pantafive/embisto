@@ -143,7 +143,7 @@ func (s *Source) read(ctx context.Context, fetcher card.Fetcher, home *url.URL) 
 		}
 	}
 	for _, key := range []string{"og:image", "og:image:url", "twitter:image"} {
-		if image := parsed.Resolve(parsed.Value(key)); image != "" {
+		if image := parsed.Resolve(parsed.Value(key)); image != "" && len(image) <= maxURL {
 			found.Boilerplate.Images = append(found.Boilerplate.Images, image)
 		}
 	}
@@ -153,6 +153,9 @@ func (s *Source) read(ctx context.Context, fetcher card.Fetcher, home *url.URL) 
 // maxText is the most of a home page's text kept, as much as any page's text is kept for: a site cannot fill the
 // store with one description.
 const maxText = 4096
+
+// maxURL is the longest picture address kept, as long as any a card carries.
+const maxURL = 4096
 
 func firstRunes(text string, limit int) string {
 	if utf8.RuneCountInString(text) <= limit {

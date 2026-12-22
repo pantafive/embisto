@@ -3,6 +3,7 @@ package sources_test
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/url"
 	"strings"
 	"testing"
@@ -65,6 +66,19 @@ func TestJSONLDDecodesTheEntitiesOfItsTextsAlone(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, facts.Images, 1)
 	assert.Equal(t, []string{"WordPress 6.5 “Regina”", "Dan O'Brien", "https://example.com/a.jpg?w=600&reg=eu"}, []string{facts.Title, facts.Author, facts.Images[0].URL})
+}
+
+// TestAJSONLDSizeNoIntHoldsIsTheSameOnEveryPlatform: such a size read as zero on amd64 and as the largest int on arm64.
+func TestAJSONLDSizeNoIntHoldsIsTheSameOnEveryPlatform(t *testing.T) {
+	parsed := page.Parse(card.Response{
+		URL: &url.URL{Scheme: "https", Host: "example.com", Path: "/post"}, MediaType: "text/html",
+		Body: []byte(`<script type="application/ld+json">{"@type":"Article","headline":"A post","image":{"url":"https://example.com/a.jpg","width":1e300,"height":600}}</script>`),
+	})
+
+	facts, err := sources.JSONLD{}.Read(context.Background(), card.Input{Page: parsed})
+
+	require.NoError(t, err)
+	assert.Equal(t, []card.Image{{URL: "https://example.com/a.jpg", Width: math.MaxInt32, Height: 600}}, facts.Images)
 }
 
 func TestImageAlternativeTextStaysWithItsSourceImage(t *testing.T) {

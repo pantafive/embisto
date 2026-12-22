@@ -26,6 +26,8 @@ const (
 	icoFull = 256
 	// svgSniff is how far into a file an <svg> root is looked for.
 	svgSniff = 1024
+	// maxSide is the longest side taken for an SVG's size, as long as any a page may state.
+	maxSide = 1 << 16
 )
 
 var icoMagic = []byte{0, 0, 1, 0}
@@ -108,8 +110,9 @@ func rootSize(root xml.StartElement) (int, int, bool) {
 
 func pixels(value string) int {
 	n, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(value), "px"), 64)
-	if err != nil || n <= 0 {
-		return 0
+	// What an int does not hold, NaN included, converts differently on each platform.
+	if err == nil && n > 0 && n <= maxSide {
+		return int(n + 0.5)
 	}
-	return int(n + 0.5)
+	return 0
 }

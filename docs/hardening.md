@@ -8,7 +8,7 @@ embisto fetches URLs that other people choose, so the fetcher guards the network
   - Redirects are capped.
   - Bodies are capped at 5 MiB, the headers of a response at 1 MiB.
   - One preview, including every request it makes, has 5 seconds in total. The page may take 3 of them; oEmbed discovery and the home page 1 each, measuring pictures 2, and none of these the last tenth: one that has not answered by then is left out of the card instead of failing it.
-  - What one source or provider contributes is cut at extraction: 16 pictures, 8 videos, 16 links, a title of 512 characters, other texts of 4096, URLs of 4096 bytes, embed HTML of 64 KiB.
+  - What one source or provider contributes is cut at extraction: 16 pictures, 8 videos, 16 links, a title of 512 characters, other texts of 4096, URLs of 4096 bytes, embed HTML of 64 KiB. A size with a side below 0 or over 65536 pixels counts as unknown, and a home page's picture address over 4096 bytes is not remembered.
   - A JSON-LD block over 512 KiB, or one that would take a page's blocks past 1 MiB, is skipped unread.
   - A card finished past the deadline fails with `timeout` rather than being served.
   - The in-memory caches of cards and of home pages are bounded in bytes, not in entries.
