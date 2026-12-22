@@ -89,7 +89,8 @@ type entry struct {
 	Status    int            `json:"status,omitempty"`
 	Detail    string         `json:"detail,omitempty"`
 	ExpiresAt time.Time      `json:"expires_at"`
-	// err is a failure not kept, such as a caller that gave up.
+	// err is the failure itself, for the callers waiting on this request. The store never keeps it: its cause can name
+	// addresses.
 	err error
 }
 
@@ -203,7 +204,7 @@ func (l *Layer) make(ctx context.Context, key cacheKey, req card.Request) entry 
 		if !ok {
 			return entry{err: err}
 		}
-		kept = entry{Code: failed.Code, Status: failed.Status, Detail: failed.Detail, Made: l.opts.Now()}
+		kept = entry{Code: failed.Code, Status: failed.Status, Detail: failed.Detail, Made: l.opts.Now(), err: err}
 		ttl, source = l.opts.FailureTTL, TTLFailure
 	}
 	// A layer inside that keeps the preview less long bounds this one: an outer cache never outlives an inner one.
@@ -279,7 +280,7 @@ func (l *Layer) result(found entry) (card.Result, error) {
 	served := card.Result{Expires: found.ExpiresAt}
 	switch {
 	case found.err != nil:
-		return card.Result{}, found.err
+		return served, found.err
 	case found.Preview == nil:
 		return served, &card.Error{Code: found.Code, Status: found.Status, Detail: found.Detail}
 	}

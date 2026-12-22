@@ -104,6 +104,21 @@ func TestLayerServesARepeatedFailureWithItsExpiry(t *testing.T) {
 		[]any{card.CodeOf(err), err.Error(), result.Expires, next.calls.Load()})
 }
 
+// The caller whose request failed once got the failure without its cause, so a log said fetch_failed and not why. The
+// store still keeps no cause: it can name addresses.
+func TestLayerTellsTheCauseOfAFailureOnlyToTheCallerThatMetIt(t *testing.T) {
+	cause := errors.New("connection refused")
+	previews := cache.New(released(&card.Error{Code: card.CodeFetchFailed, Err: cause}), memory(), options)
+	req := card.Request{URL: "https://example.com"}
+
+	made, met := previews.Extract(context.Background(), req)
+	_, again := previews.Extract(context.Background(), req)
+
+	require.ErrorIs(t, met, cause)
+	require.NotErrorIs(t, again, cause)
+	assert.Equal(t, []any{now.Add(time.Minute), card.CodeFetchFailed}, []any{made.Expires, card.CodeOf(again)})
+}
+
 func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {
 	tests := []struct {
 		name      string
