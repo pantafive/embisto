@@ -23,8 +23,8 @@ type Options struct {
 	// TTL is how long a preview is kept when its origin says nothing about it. Zero is an hour; a negative one keeps
 	// no such preview.
 	TTL time.Duration
-	// MaxTTL is the longest a preview is kept, whether its origin or TTL says how long. Zero is 24 hours; a negative
-	// one lifts the cap.
+	// MaxTTL is the longest a preview or a failure is kept, whether its origin, TTL or FailureTTL says how long. Zero
+	// is 24 hours; a negative one lifts the cap.
 	MaxTTL time.Duration
 	// FailureTTL is how long a failure with a code is kept. Zero is a minute; a negative one keeps no failure.
 	FailureTTL time.Duration
@@ -77,6 +77,9 @@ func New(next card.Extractor, store Store, opts Options) *Layer {
 	opts.TTL = cmp.Or(opts.TTL, defaultTTL)
 	opts.MaxTTL = cmp.Or(opts.MaxTTL, defaultMaxTTL)
 	opts.FailureTTL = cmp.Or(opts.FailureTTL, defaultFailureTTL)
+	if opts.MaxTTL > 0 {
+		opts.FailureTTL = min(opts.FailureTTL, opts.MaxTTL)
+	}
 	opts.LockTTL = cmp.Or(opts.LockTTL, defaultLockTTL)
 	opts.Wait = cmp.Or(opts.Wait, opts.LockTTL)
 	if opts.Now == nil {

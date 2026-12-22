@@ -79,7 +79,7 @@ func TestLoadRefusesWhatItCannotHonour(t *testing.T) {
 	}
 }
 
-func TestLoadNamesBothVariablesOfACacheTTLItRefuses(t *testing.T) {
+func TestLoadSaysWhatIsWrongWithACacheTTLItRefuses(t *testing.T) {
 	tests := []struct {
 		name    string
 		environ []string
@@ -87,7 +87,7 @@ func TestLoadNamesBothVariablesOfACacheTTLItRefuses(t *testing.T) {
 	}{
 		{"over the default maximum", []string{"EMBISTO_CACHE_TTL=48h"}, []string{"EMBISTO_CACHE_TTL=48h", "EMBISTO_CACHE_MAX_TTL=24h"}},
 		{"the default, asked for, over the maximum", []string{"EMBISTO_CACHE_TTL=1h", "EMBISTO_CACHE_MAX_TTL=1m"}, []string{"EMBISTO_CACHE_TTL=1h", "EMBISTO_CACHE_MAX_TTL=1m"}},
-		{"the variable it replaces", []string{"EMBISTO_CACHE_MIN_TTL=5m"}, []string{"EMBISTO_CACHE_MIN_TTL", "EMBISTO_CACHE_TTL", "says nothing about caching"}},
+		{"the variable it replaces", []string{"EMBISTO_CACHE_MIN_TTL=5m"}, []string{"EMBISTO_CACHE_MIN_TTL", "an hour or less, remove it", "longer, give its value to EMBISTO_CACHE_TTL"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

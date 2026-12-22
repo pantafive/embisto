@@ -59,7 +59,7 @@ type Settings struct {
 	CacheMemory int64
 	// CacheTTL is how long a preview is kept when its origin says nothing, CacheMaxTTL permitting; negative keeps none.
 	CacheTTL time.Duration
-	// CacheMaxTTL is the longest any preview is kept; negative is no cap.
+	// CacheMaxTTL is the longest any preview or failure is kept; negative is no cap.
 	CacheMaxTTL time.Duration
 	// MaxConcurrentPreviews is how many previews are made at once; any more waits for a slot, then is refused as busy.
 	MaxConcurrentPreviews int
@@ -131,7 +131,7 @@ func (s *Settings) readCache(env map[string]string) error {
 		return err
 	}
 	if env["EMBISTO_CACHE_MIN_TTL"] != "" {
-		return fmt.Errorf("%w: EMBISTO_CACHE_MIN_TTL is replaced by EMBISTO_CACHE_TTL, how long a preview is kept when its page says nothing about caching", ErrInvalid)
+		return fmt.Errorf("%w: EMBISTO_CACHE_MIN_TTL is gone: if it was an hour or less, remove it; if it was longer, give its value to EMBISTO_CACHE_TTL", ErrInvalid)
 	}
 	ttl, err := duration(env, "EMBISTO_CACHE_TTL", defaultTTL)
 	if err != nil {
