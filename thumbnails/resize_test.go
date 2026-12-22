@@ -8,6 +8,8 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"runtime"
+	"runtime/metrics"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -220,4 +222,20 @@ func TestCostChargesAWebPWhatItsDecoderHolds(t *testing.T) {
 			assert.Equal(t, (tt.bytesPerPixel+scaling)*width*height, cost)
 		})
 	}
+}
+
+// The WebP codec decoded and encoded on goroutines of its own, out of reach of the request the picture is made for.
+func TestResizeWorksOnTheCallersGoroutine(t *testing.T) {
+	var file bytes.Buffer
+	require.NoError(t, webp.Encode(&file, image.NewNRGBA(image.Rect(0, 0, 640, 480))))
+	runtime.GC() // the first collection starts the collector's own goroutines, which count too
+	created := []metrics.Sample{{Name: "/sched/goroutines-created:goroutines"}}
+	metrics.Read(created)
+	before := created[0].Value.Uint64()
+
+	_, err := thumbnails.Resize(file.Bytes(), thumbnails.Box{Width: 640, Mode: thumbnails.Fit}, 1_000_000, thumbnails.WebP)
+
+	require.NoError(t, err)
+	metrics.Read(created)
+	assert.Equal(t, before, created[0].Value.Uint64())
 }

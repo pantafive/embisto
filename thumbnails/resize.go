@@ -22,8 +22,6 @@ import (
 
 	// The decoders the header check and the decoding use; GIF gives its first frame.
 	_ "image/gif"
-	// The webp decoder, which the standard library lacks.
-	_ "golang.org/x/image/webp"
 )
 
 var (
@@ -207,10 +205,11 @@ func header(source []byte, maxPixels int) (image.Config, string, error) {
 
 // resize decodes a picture of at most maxPixels, scales it into the box, never up, and encodes it.
 func resize(source []byte, box Box, maxPixels int, format Format) (resized, error) {
-	if _, _, err := header(source, maxPixels); err != nil {
+	_, kind, err := header(source, maxPixels)
+	if err != nil {
 		return resized{}, err
 	}
-	decoded, _, err := image.Decode(bytes.NewReader(source))
+	decoded, err := decode(source, kind)
 	if err != nil {
 		return resized{}, fmt.Errorf("%w: %w", ErrUnsupported, err)
 	}
@@ -220,6 +219,15 @@ func resize(source []byte, box Box, maxPixels int, format Format) (resized, erro
 		return encodeWebP(scaled)
 	}
 	return encode(scaled)
+}
+
+// decode keeps the WebP codec on the caller's goroutine, so that a picture's work stays with its own request.
+func decode(source []byte, kind string) (image.Image, error) {
+	if kind == string(WebP) {
+		return webp.Decode(bytes.NewReader(source), webp.Options{Threads: 1}) //nolint:wrapcheck // resize wraps it
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(source))
+	return decoded, err //nolint:wrapcheck // resize wraps it
 }
 
 // Scaled is the size a picture shown at the given size takes in the box: never larger than the picture itself,
@@ -286,7 +294,8 @@ func encode(picture image.Image) (resized, error) {
 
 func encodeWebP(picture image.Image) (resized, error) {
 	var out bytes.Buffer
-	if err := webp.Encode(&out, picture, webp.EncodeOptions{Quality: webpQuality, Method: webp.DefaultMethod}); err != nil {
+	// One thread, as in decode.
+	if err := webp.Encode(&out, picture, webp.EncodeOptions{Quality: webpQuality, Method: webp.DefaultMethod, Threads: 1}); err != nil {
 		return resized{}, fmt.Errorf("encoding WebP: %w", err)
 	}
 	return resized{Body: out.Bytes(), ContentType: "image/webp", Width: picture.Bounds().Dx(), Height: picture.Bounds().Dy()}, nil

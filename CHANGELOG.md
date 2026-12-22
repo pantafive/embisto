@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - A WebP picture is admitted for resizing by the memory its decoder holds at its peak, 13 bytes a pixel or 28 when it is animated, instead of 4. An animated WebP too large for the memory pictures share is refused with 413 `too_many_pixels`.
+- WebP pictures are decoded and encoded on the goroutine that resizes them, like the other formats; the output is the same.
 
 ## [0.3.2] - 2026-12-14
 
