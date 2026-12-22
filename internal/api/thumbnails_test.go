@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"hash/crc32"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -138,6 +140,28 @@ func TestImageRefusals(t *testing.T) {
 			assert.Equal(t, []any{tt.status, tt.code, "no-store"}, []any{resp.StatusCode, problem.Code, resp.Header.Get("Cache-Control")})
 		})
 	}
+}
+
+// abandoned is a processor whose caller leaves while the picture is made.
+type abandoned struct{}
+
+func (abandoned) Process(context.Context, *url.URL, thumbnails.Box, thumbnails.Format) (thumbnails.Picture, error) {
+	return thumbnails.Picture{}, context.Canceled
+}
+
+func TestAPictureItsCallerLeftIsCanceledNotAFailedFetch(t *testing.T) {
+	signer, err := thumbnails.NewSigner([]byte(strings.Repeat("k", thumbnails.MinKeyLength)), thumbnails.DefaultPresets)
+	require.NoError(t, err)
+	handler := api.NewServer(api.Deps{Renderers: renderers, Thumbnails: &api.Thumbnails{Signer: signer, Processor: abandoned{}}})
+	answer := httptest.NewRecorder()
+
+	handler.ServeHTTP(answer, httptest.NewRequestWithContext(t.Context(), http.MethodGet, signer.Path("card", "https://example.com/cover.png"), nil))
+
+	var problem struct {
+		Code string `json:"code"`
+	}
+	require.NoError(t, json.NewDecoder(answer.Body).Decode(&problem))
+	assert.Equal(t, []any{http.StatusServiceUnavailable, "canceled"}, []any{answer.Code, problem.Code})
 }
 
 func TestImageServesWebPWhenTheSizeSaysSo(t *testing.T) {

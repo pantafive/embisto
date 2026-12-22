@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -212,6 +213,30 @@ func TestAnUncodedFailureIsInternalUnlessItsRequestEnded(t *testing.T) {
 			require.NoError(t, json.NewDecoder(resp.Body).Decode(&problem))
 			assert.Equal(t, []any{tt.status, tt.code}, []any{resp.StatusCode, problem.Code})
 			assert.Equal(t, recordedRequests{fmt.Sprintf("/v1/preview %d", tt.status)}, observed)
+		})
+	}
+}
+
+// TestOnlyACallersOwnDeadlineIsLoggedAsAClientThatGaveUp: both answer timeout, but a site too slow is worth an
+// operator's look.
+func TestOnlyACallersOwnDeadlineIsLoggedAsAClientThatGaveUp(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"the site was too slow", &card.Error{Code: card.CodeTimeout, Err: context.DeadlineExceeded}, `level=INFO msg="no preview" url=https://example.com/post code=timeout`},
+		{"the caller's deadline ran out", context.DeadlineExceeded, `level=DEBUG msg="the client gave up on the preview" url=https://example.com/post`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logged strings.Builder
+			log := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			handler := api.NewServer(api.Deps{Log: log, Previews: failingWith{tt.err}, Renderers: renderers})
+
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/preview?url="+url.QueryEscape("https://example.com/post"), nil))
+
+			assert.Contains(t, logged.String(), tt.want)
 		})
 	}
 }
