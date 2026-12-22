@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -117,6 +118,41 @@ func TestLayerTellsTheCauseOfAFailureOnlyToTheCallerThatMetIt(t *testing.T) {
 	require.ErrorIs(t, met, cause)
 	require.NotErrorIs(t, again, cause)
 	assert.Equal(t, []any{now.Add(time.Minute), card.CodeFetchFailed}, []any{made.Expires, card.CodeOf(again)})
+}
+
+// illustrated is an extractor whose previews have pictures, made once release closes.
+type illustrated struct {
+	counted
+}
+
+func (i *illustrated) Extract(ctx context.Context, req card.Request) (card.Result, error) {
+	result, err := i.counted.Extract(ctx, req)
+	result.Preview.Images = []card.Image{{URL: "original"}}
+	return result, err
+}
+
+// Callers waiting on one request once got the same lists, so one that changed its pictures changed everyone's.
+func TestLayerGivesEveryCallerOfASharedRequestAPreviewOfItsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		next := &illustrated{counted{release: make(chan struct{})}}
+		previews := cache.New(next, memory(), options)
+		results := make([]card.Result, 2)
+		errs := make([]error, 2)
+		var callers sync.WaitGroup
+		for i := range results {
+			callers.Go(func() {
+				results[i], errs[i] = previews.Extract(context.Background(), card.Request{URL: "https://example.com"})
+			})
+		}
+		synctest.Wait() // both wait on the one request
+		close(next.release)
+		callers.Wait()
+		require.Equal(t, []error{nil, nil}, errs)
+
+		results[0].Preview.Images[0].URL = "changed"
+
+		assert.Equal(t, []any{"original", int32(1)}, []any{results[1].Preview.Images[0].URL, next.calls.Load()})
+	})
 }
 
 func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {

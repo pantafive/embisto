@@ -123,6 +123,9 @@ func (l *Layer) Extract(ctx context.Context, req card.Request) (card.Result, err
 			l.opts.Observer.Coalesced(CoalescedLocal)
 		}
 		found, _ := result.Val.(entry) // the call returns an entry
+		if result.Shared {
+			found.Preview = l.copied(ctx, found.Preview)
+		}
 		return l.result(found)
 	}
 }
@@ -147,6 +150,20 @@ func (l *Layer) Purge(ctx context.Context, req card.Request) (int, error) {
 		return 0, fmt.Errorf("purging: %w", err)
 	}
 	return inside + dropped, nil
+}
+
+// copied is the preview as a cache hit would read it, sharing no list with the one another caller holds.
+func (l *Layer) copied(ctx context.Context, shared *card.Preview) *card.Preview {
+	var own *card.Preview
+	raw, err := json.Marshal(shared)
+	if err == nil {
+		err = json.Unmarshal(raw, &own)
+	}
+	if err != nil {
+		l.opts.Log.ErrorContext(ctx, "a preview could not be copied; its callers share it", slog.Any("error", err))
+		return shared
+	}
+	return own
 }
 
 // fill makes the preview, or, when another instance is making it, waits for that one: polling the store, taking the
