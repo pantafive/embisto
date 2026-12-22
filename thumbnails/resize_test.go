@@ -197,20 +197,52 @@ func TestCostChargesATurnedPictureInItsStoredTerms(t *testing.T) {
 	assert.Equal(t, turnedScaling-scaling, turned-upright)
 }
 
-// Every WebP was charged 4 bytes a pixel, what its decoded pixels take, while the decoder holds several times that at
-// its peak.
+func webpOf(t *testing.T, picture image.Image, lossless bool) []byte {
+	t.Helper()
+	var file bytes.Buffer
+	require.NoError(t, webp.Encode(&file, picture, webp.EncodeOptions{Lossless: lossless}))
+	return file.Bytes()
+}
+
+// extended puts a plain WebP's picture into the extended format, after a metadata chunk of an odd size.
+func extended(t *testing.T, plain []byte, width, height int) []byte {
+	t.Helper()
+	require.Contains(t, []string{"VP8 ", "VP8L"}, string(plain[12:16]))
+	file := []byte("RIFF\x00\x00\x00\x00WEBP" + "VP8X\x0a\x00\x00\x00" + "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" + "ICCP\x03\x00\x00\x00" + "abc\x00")
+	file = append(file, plain[12:]...)
+	binary.LittleEndian.PutUint32(file[4:], uint32(len(file)-8))
+	return stating(t, file, width, height)
+}
+
+// stating rewrites the size an extended WebP's header states.
+func stating(t *testing.T, file []byte, width, height int) []byte {
+	t.Helper()
+	require.Equal(t, "VP8X", string(file[12:16]))
+	patched := bytes.Clone(file)
+	// Three bytes each, less one; the third stays zero.
+	binary.LittleEndian.PutUint16(patched[24:], uint16(width-1))
+	binary.LittleEndian.PutUint16(patched[27:], uint16(height-1))
+	return patched
+}
+
+// Every WebP was charged 4 bytes a pixel, what its decoded pixels take, while the decoder holds more than that at its
+// peak, and how much depends on the kind.
 func TestCostChargesAWebPWhatItsDecoderHolds(t *testing.T) {
 	const width, height = 100, 50
-	picture := image.NewNRGBA(image.Rect(0, 0, width, height))
-	var still, animated bytes.Buffer
-	require.NoError(t, webp.Encode(&still, picture))
+	opaque, picture := image.NewGray(image.Rect(0, 0, width, height)), image.NewNRGBA(image.Rect(0, 0, width, height))
+	lossy, lossless := webpOf(t, opaque, false), webpOf(t, opaque, true)
+	var animated bytes.Buffer
 	require.NoError(t, webp.EncodeAll(&animated, &webp.WEBP{Image: []image.Image{picture, picture}, Delay: []int{100, 100}}))
 	tests := []struct {
 		name          string
 		file          []byte
 		bytesPerPixel int64
 	}{
-		{"still", still.Bytes(), 13},
+		{"lossy", lossy, 5},
+		{"lossy, extended", extended(t, lossy, width, height), 5},
+		{"lossy with transparency", webpOf(t, picture, false), 13},
+		{"lossless", lossless, 13},
+		{"lossless, extended", extended(t, lossless, width, height), 13},
 		{"animated", animated.Bytes(), 28},
 	}
 	for _, tt := range tests {
@@ -220,6 +252,29 @@ func TestCostChargesAWebPWhatItsDecoderHolds(t *testing.T) {
 			require.NoError(t, err)
 			const scaling = 32 + 20 // CatmullRom's own and the output, as large as the source: nothing is enlarged
 			assert.Equal(t, (tt.bytesPerPixel+scaling)*width*height, cost)
+		})
+	}
+}
+
+// A phone's lossy photo was charged as much as a lossless or a transparent picture and refused.
+func TestCostLeavesRoomForALargeLossyWebP(t *testing.T) {
+	const width, height, shared = 4160, 3120, 256 << 20
+	bounds := image.Rect(0, 0, 100, 50)
+	tests := []struct {
+		name string
+		file []byte
+		fits bool
+	}{
+		{"lossy", extended(t, webpOf(t, image.NewGray(bounds), false), width, height), true},
+		{"lossy with transparency", stating(t, webpOf(t, image.NewNRGBA(bounds), false), width, height), false},
+		{"lossless", extended(t, webpOf(t, image.NewGray(bounds), true), width, height), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cost, err := thumbnails.Cost(tt.file, thumbnails.Box{Width: 1200, Mode: thumbnails.Fit}, 16_000_000)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.fits, cost <= shared, "charged %d bytes", cost)
 		})
 	}
 }

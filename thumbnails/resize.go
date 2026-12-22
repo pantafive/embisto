@@ -6,6 +6,7 @@ package thumbnails
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -60,8 +61,10 @@ const (
 	encoderBytes = 16
 	// blockBytes is what image/jpeg keeps of an 8×8 block of a progressive JPEG between its scans: 64 int32s.
 	blockBytes = 256
-	// webpBytes and animatedWebPBytes are what the WebP decoder holds of a pixel at its peak, measured at up to 12.7
-	// and 27.4: planes and buffers of its own besides the picture and, for an animation, whole canvases.
+	// What the WebP decoder holds of a pixel at its peak, measured at up to 4.9 for a lossy picture without
+	// transparency, 12.7 for any other still one and 27.4 for an animation: planes and buffers of its own besides the
+	// picture and, for an animation, whole canvases.
+	lossyWebPBytes    = 5
 	webpBytes         = 13
 	animatedWebPBytes = 28
 )
@@ -139,7 +142,7 @@ func Cost(source []byte, box Box, maxPixels int) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	decoded := int64(config.Width) * int64(config.Height) * int64(bytesPerPixel(kind, config.ColorModel))
+	decoded := int64(config.Width) * int64(config.Height) * int64(bytesPerPixel(source, kind, config.ColorModel))
 	frame, _ := jpegheader.Read(source)
 	decoded += coefficientBytes(frame)
 	turned := orientation(frame.Orientation)
@@ -173,12 +176,16 @@ func coefficientBytes(frame jpegheader.Header) int64 {
 }
 
 // bytesPerPixel is what the format's decoder holds of a pixel of the colour model.
-func bytesPerPixel(kind string, model color.Model) int {
+func bytesPerPixel(source []byte, kind string, model color.Model) int {
 	if kind == string(WebP) {
-		if model == color.RGBAModel {
+		switch {
+		case model == color.RGBAModel:
 			return animatedWebPBytes
+		case isPlainLossy(source):
+			return lossyWebPBytes
+		default:
+			return webpBytes
 		}
-		return webpBytes
 	}
 	switch model {
 	case color.RGBA64Model, color.NRGBA64Model:
@@ -190,6 +197,25 @@ func bytesPerPixel(kind string, model color.Model) int {
 	default:
 		return rgbaBytes
 	}
+}
+
+// isPlainLossy reports whether a still WebP's picture is lossy and has no transparency, which webp.DecodeConfig does not
+// tell: only the extended header and metadata come before its picture chunk.
+func isPlainLossy(source []byte) bool {
+	const riffHeader, chunkHeader = 12, 8
+	for offset := int64(riffHeader); offset+chunkHeader <= int64(len(source)); {
+		chunk := source[offset : offset+chunkHeader]
+		switch string(chunk[:4]) {
+		case "VP8 ":
+			return true
+		case "VP8X", "ICCP", "EXIF", "XMP ":
+		default:
+			return false // a lossless picture, a lossy one's transparency or a chunk not known
+		}
+		size := int64(binary.LittleEndian.Uint32(chunk[4:]))
+		offset += chunkHeader + size + size%2
+	}
+	return false
 }
 
 func header(source []byte, maxPixels int) (image.Config, string, error) {
