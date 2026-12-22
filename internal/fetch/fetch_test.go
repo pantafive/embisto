@@ -231,6 +231,21 @@ func TestGetRefusesABodyOverTheLimit(t *testing.T) {
 	require.ErrorIs(t, err, fetch.ErrTooLarge)
 }
 
+// TestGetRefusesHeadersOverTheLimit: a response's headers were read up to the standard library's 10 MiB, whatever the
+// body limit.
+func TestGetRefusesHeadersOverTheLimit(t *testing.T) {
+	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("X-Large", strings.Repeat("x", 1<<20))
+	})
+
+	_, err := get(t, newClient(loopback), server.URL)
+
+	var failed *card.Error
+	require.ErrorAs(t, err, &failed)
+	assert.Equal(t, card.CodeFetchFailed, failed.Code)
+}
+
 func TestGetFailsOnAnErrorStatusAndKeepsIt(t *testing.T) {
 	server := serve(t, http.NotFound)
 

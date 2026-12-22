@@ -83,6 +83,9 @@ func New(opts Options) *Client {
 	}
 }
 
+// maxHeaderBytes is the most read of one response's headers; the standard library's default is 10 MiB.
+const maxHeaderBytes = 1 << 20
+
 func guarded(allowed []netip.Prefix, timeout time.Duration) *http.Transport {
 	dialer := &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
 		// The address is already resolved here, so a name that resolves to a private address is caught too.
@@ -98,12 +101,13 @@ func guarded(allowed []netip.Prefix, timeout time.Duration) *http.Transport {
 	}}
 	return &http.Transport{
 		// No proxy from the environment: the guard would check the proxy's address instead of the target's.
-		Proxy:               nil,
-		DialContext:         dialer.DialContext,
-		ForceAttemptHTTP2:   true,
-		TLSHandshakeTimeout: timeout,
-		MaxIdleConns:        100,
-		IdleConnTimeout:     90 * time.Second,
+		Proxy:                  nil,
+		DialContext:            dialer.DialContext,
+		ForceAttemptHTTP2:      true,
+		TLSHandshakeTimeout:    timeout,
+		MaxResponseHeaderBytes: maxHeaderBytes,
+		MaxIdleConns:           100,
+		IdleConnTimeout:        90 * time.Second,
 	}
 }
 
