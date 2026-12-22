@@ -21,7 +21,7 @@ const (
 	CodeTimeout        Code = "timeout"
 	CodeTooLarge       Code = "too_large"
 	// CodeNotFound is an item that does not exist, or no longer does: a page answering 404 or 410, or a provider
-	// saying the video or post was removed. Error.Status keeps which.
+	// saying the video or post was removed. Error.PageStatus keeps which.
 	CodeNotFound Code = "not_found"
 	// CodeUnknownFormat is an output format the server does not have.
 	CodeUnknownFormat Code = "unknown_format"
@@ -100,9 +100,9 @@ func (c Code) entry() CodeEntry {
 // logged.
 type Error struct {
 	Code Code
-	// Status is the HTTP status the page answered with, for a fetch_failed or not_found on an error status; zero
-	// otherwise.
-	Status int
+	// PageStatus is the HTTP status the page answered with, for a fetch_failed or not_found on an error status; zero
+	// otherwise. HTTPStatus is the one to answer with.
+	PageStatus int
 	// Detail replaces the code's text with more precise words; never text from a page or the network.
 	Detail string
 	Err    error
@@ -121,7 +121,7 @@ func (e *Error) Unwrap() error {
 
 // HTTPStatus is the status the failure is answered with: the code's, or 410 for an item the site says is gone.
 func (e *Error) HTTPStatus() int {
-	if e.Code == CodeNotFound && e.Status == http.StatusGone {
+	if e.Code == CodeNotFound && e.PageStatus == http.StatusGone {
 		return http.StatusGone
 	}
 	return e.Code.Status()
@@ -130,8 +130,8 @@ func (e *Error) HTTPStatus() int {
 // LogValue logs the cause with the code, which the error's own text leaves out.
 func (e *Error) LogValue() slog.Value {
 	attrs := []slog.Attr{slog.String("code", string(e.Code))}
-	if e.Status != 0 {
-		attrs = append(attrs, slog.Int("status", e.Status))
+	if e.PageStatus != 0 {
+		attrs = append(attrs, slog.Int("status", e.PageStatus))
 	}
 	if e.Err != nil {
 		attrs = append(attrs, slog.String("cause", e.Err.Error()))

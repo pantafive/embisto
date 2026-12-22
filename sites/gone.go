@@ -14,8 +14,8 @@ const schemeHTTPS = "https"
 // pipeline answers as such rather than with another source's card. Any other failure is returned as it was.
 func gone(err error, statuses ...int) error {
 	var failed *card.Error
-	if errors.As(err, &failed) && slices.Contains(statuses, failed.Status) {
-		return &card.Error{Code: card.CodeNotFound, Status: failed.Status, Err: err}
+	if errors.As(err, &failed) && slices.Contains(statuses, failed.PageStatus) {
+		return &card.Error{Code: card.CodeNotFound, PageStatus: failed.PageStatus, Err: err}
 	}
 	return err
 }

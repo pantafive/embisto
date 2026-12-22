@@ -45,7 +45,7 @@ func (s scripted) Peek(context.Context, *url.URL, int64) (card.Response, error) 
 
 func failing(code card.Code, status int, text string) func(*url.URL) (card.Response, error) {
 	return func(*url.URL) (card.Response, error) {
-		return card.Response{}, &card.Error{Code: code, Status: status, Err: errors.New(text)}
+		return card.Response{}, &card.Error{Code: code, PageStatus: status, Err: errors.New(text)}
 	}
 }
 

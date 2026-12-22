@@ -223,7 +223,7 @@ func (l *Layer) make(ctx context.Context, key cacheKey, req card.Request) entry 
 		if !ok {
 			return entry{err: err}
 		}
-		kept = entry{Code: failed.Code, Status: failed.Status, Detail: failed.Detail, Made: l.opts.Now(), cause: failed.Err}
+		kept = entry{Code: failed.Code, Status: failed.PageStatus, Detail: failed.Detail, Made: l.opts.Now(), cause: failed.Err}
 		ttl, source = l.opts.FailureTTL, TTLFailure
 	}
 	// A layer inside that keeps the preview less long bounds this one: an outer cache never outlives an inner one.
@@ -301,7 +301,7 @@ func (l *Layer) result(found entry) (card.Result, error) {
 	case found.err != nil:
 		return card.Result{}, found.err
 	case found.Preview == nil:
-		return served, &card.Error{Code: found.Code, Status: found.Status, Detail: found.Detail, Err: found.cause}
+		return served, &card.Error{Code: found.Code, PageStatus: found.Status, Detail: found.Detail, Err: found.cause}
 	}
 	served.Preview, served.Provider, served.Freshness = *found.Preview, found.Provider, found.Freshness
 	if served.Freshness.Known {

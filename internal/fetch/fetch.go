@@ -144,7 +144,7 @@ func coded(ctx context.Context, err error) error {
 	}
 	failed := &card.Error{Code: codeOf(err), Err: err}
 	if status, ok := errors.AsType[StatusError](err); ok {
-		failed.Status = status.Status
+		failed.PageStatus = status.Status
 	}
 	return failed
 }

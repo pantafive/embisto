@@ -311,8 +311,8 @@ func walled(ctx context.Context, requested string, generic []card.Facts, wall ca
 // notFound is a page that answered 404 or 410: the item is gone, which is no fetch failure.
 func notFound(err error) error {
 	var failed *card.Error
-	if errors.As(err, &failed) && (failed.Status == http.StatusNotFound || failed.Status == http.StatusGone) {
-		return &card.Error{Code: card.CodeNotFound, Status: failed.Status, Err: failed.Err}
+	if errors.As(err, &failed) && (failed.PageStatus == http.StatusNotFound || failed.PageStatus == http.StatusGone) {
+		return &card.Error{Code: card.CodeNotFound, PageStatus: failed.PageStatus, Err: failed.Err}
 	}
 	return err
 }

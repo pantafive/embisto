@@ -283,7 +283,7 @@ func TestGetFailsOnAnErrorStatusAndKeepsIt(t *testing.T) {
 
 	var failed *card.Error
 	require.ErrorAs(t, err, &failed)
-	assert.Equal(t, []any{card.CodeFetchFailed, http.StatusNotFound}, []any{failed.Code, failed.Status})
+	assert.Equal(t, []any{card.CodeFetchFailed, http.StatusNotFound}, []any{failed.Code, failed.PageStatus})
 }
 
 func TestIsPublic(t *testing.T) {

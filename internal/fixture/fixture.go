@@ -102,7 +102,7 @@ func (r *Replay) answer(asked Exchange) (card.Response, error) {
 		return card.Response{}, &card.Error{Code: card.CodeFetchFailed, Err: fmt.Errorf("%w: %s", ErrNotRecorded, asked.key())}
 	}
 	if exchange.Code != "" {
-		return card.Response{}, &card.Error{Code: exchange.Code, Status: exchange.Status, Err: fmt.Errorf("replayed: %s", exchange.Code)} //nolint:err113 // the recorded failure
+		return card.Response{}, &card.Error{Code: exchange.Code, PageStatus: exchange.Status, Err: fmt.Errorf("replayed: %s", exchange.Code)} //nolint:err113 // the recorded failure
 	}
 	final, err := url.Parse(exchange.FinalURL)
 	if err != nil || exchange.FinalURL == "" {
@@ -194,7 +194,7 @@ func (r *Recorder) keep(exchange Exchange, resp card.Response, err error) {
 		if !errors.As(err, &failed) {
 			return
 		}
-		exchange.Code, exchange.Status = failed.Code, failed.Status
+		exchange.Code, exchange.Status = failed.Code, failed.PageStatus
 	} else {
 		exchange.MediaType = resp.MediaType
 		if final := resp.URL.String(); final != exchange.URL {

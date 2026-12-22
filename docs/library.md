@@ -20,7 +20,7 @@ func preview(ctx context.Context) error {
 
 	result, err := previews.Extract(ctx, card.Request{URL: "https://github.com"})
 	if err != nil {
-		code := card.CodeOf(err) // invalid_url, blocked_url, fetch_failed, timeout, too_large, not_found
+		code := card.CodeOf(err) // invalid_request, invalid_url, blocked_url, fetch_failed, timeout, too_large, not_found
 		return fmt.Errorf("no preview, %s: %w", code, err)
 	}
 	fmt.Println(result.Preview.Title, "is cached until", result.Expires)
@@ -29,6 +29,8 @@ func preview(ctx context.Context) error {
 ```
 
 The core and every layer around it are a `card.Extractor`: `Extract` gives a `card.Result`, the preview with how long its origin lets it be kept, when the cache that served it lets it go, and the provider that shaped it. When the caller's context ends first, `card.CodeOf` reads the error as `canceled` or `timeout`. `Purge` forgets a URL in every layer it passes through. Layers therefore stack in any order, a cache over a cache included. Instances that share a store, such as `cache.NewRedis`, make one preview between them when it is also passed as `cache.Options.Locker`.
+
+Every failure to make a preview or a thumbnail has a code, which `card.CodeOf(err)` gives; a negative size or a malformed language is `invalid_request`. When the error is a `*card.Error`, its `HTTPStatus()` is the status to answer with. Its `PageStatus` is what the page itself answered, and zero when it did not.
 
 `Options.HomePages` is where the core remembers what each site's home page says, so that a description a site puts on every page is not taken for one page's own; it reads home pages within the preview's deadline. `Defaults()` keeps them in memory; a shared store shares them between instances, and purging a URL forgets its site.
 

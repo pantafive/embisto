@@ -279,7 +279,7 @@ func TestAFailedPageIsAFailedDependencyButKeepsIframelysStatuses(t *testing.T) {
 		compatible int
 	}{
 		{"unreachable", &card.Error{Code: card.CodeFetchFailed}, http.StatusNotFound},
-		{"an error status", &card.Error{Code: card.CodeFetchFailed, Status: http.StatusServiceUnavailable}, http.StatusServiceUnavailable},
+		{"an error status", &card.Error{Code: card.CodeFetchFailed, PageStatus: http.StatusServiceUnavailable}, http.StatusServiceUnavailable},
 		{"too slow", &card.Error{Code: card.CodeTimeout}, http.StatusRequestTimeout},
 		{"too large", &card.Error{Code: card.CodeTooLarge}, http.StatusRequestEntityTooLarge},
 	}
