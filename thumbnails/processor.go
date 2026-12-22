@@ -76,14 +76,14 @@ func (r *Resizer) Process(ctx context.Context, source *url.URL, box Box, format 
 		if ctx.Err() != nil {
 			return Picture{}, ctx.Err() //nolint:wrapcheck // the caller's own cancellation
 		}
-		return Picture{}, ErrBusy
+		return Picture{}, &card.Error{Code: card.CodeBusy, Err: ErrBusy}
 	}
 	resp, err := r.fetcher.Peek(ctx, source, r.limits.MaxBytes+1)
 	if err != nil {
 		return Picture{}, err //nolint:wrapcheck // the fetcher's *card.Error is the contract
 	}
 	if int64(len(resp.Body)) > r.limits.MaxBytes {
-		return Picture{}, fmt.Errorf("%w: over %d bytes", ErrTooLarge, r.limits.MaxBytes)
+		return Picture{}, &card.Error{Code: card.CodeImageTooLarge, Err: fmt.Errorf("%w: over %d bytes", ErrTooLarge, r.limits.MaxBytes)}
 	}
 	cost, err := Cost(resp.Body, box, r.limits.MaxPixels)
 	if err != nil {
@@ -103,7 +103,7 @@ func (r *Resizer) Process(ctx context.Context, source *url.URL, box Box, format 
 // admit waits up to Wait for room for a picture that will take cost bytes; one that could never fit is refused.
 func (r *Resizer) admit(ctx context.Context, cost int64) error {
 	if cost > r.limits.MaxMemory {
-		return fmt.Errorf("%w: resizing takes %d bytes, over the %d all pictures share", ErrTooManyPixels, cost, r.limits.MaxMemory)
+		return &card.Error{Code: card.CodeTooManyPixels, Err: fmt.Errorf("%w: resizing takes %d bytes, over the %d all pictures share", ErrTooManyPixels, cost, r.limits.MaxMemory)}
 	}
 	// The wait starts afresh: the fetch may have taken the slot's whole wait.
 	admitted, cancel := context.WithTimeout(ctx, r.limits.Wait)
@@ -112,7 +112,7 @@ func (r *Resizer) admit(ctx context.Context, cost int64) error {
 		if ctx.Err() != nil {
 			return ctx.Err() //nolint:wrapcheck // the caller's own cancellation
 		}
-		return ErrBusy
+		return &card.Error{Code: card.CodeBusy, Err: ErrBusy}
 	}
 	return nil
 }

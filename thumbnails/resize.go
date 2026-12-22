@@ -19,6 +19,7 @@ import (
 	"github.com/gen2brain/vpx/webp"
 	"golang.org/x/image/draw"
 
+	"github.com/pantafive/embisto/card"
 	"github.com/pantafive/embisto/internal/jpegheader"
 
 	// The decoders the header check and the decoding use; GIF gives its first frame.
@@ -221,10 +222,10 @@ func isPlainLossy(source []byte) bool {
 func header(source []byte, maxPixels int) (image.Config, string, error) {
 	config, kind, err := image.DecodeConfig(bytes.NewReader(source))
 	if err != nil || !slices.Contains(formats, kind) {
-		return image.Config{}, "", ErrUnsupported
+		return image.Config{}, "", &card.Error{Code: card.CodeUnsupportedImage, Err: ErrUnsupported}
 	}
 	if config.Width*config.Height > maxPixels {
-		return image.Config{}, "", fmt.Errorf("%w: %dx%d", ErrTooManyPixels, config.Width, config.Height)
+		return image.Config{}, "", &card.Error{Code: card.CodeTooManyPixels, Err: fmt.Errorf("%w: %dx%d", ErrTooManyPixels, config.Width, config.Height)}
 	}
 	return config, kind, nil
 }
@@ -237,7 +238,7 @@ func resize(source []byte, box Box, maxPixels int, format Format) (resized, erro
 	}
 	decoded, err := decode(source, kind, config.Width*config.Height)
 	if err != nil {
-		return resized{}, fmt.Errorf("%w: %w", ErrUnsupported, err)
+		return resized{}, &card.Error{Code: card.CodeUnsupportedImage, Err: fmt.Errorf("%w: %w", ErrUnsupported, err)}
 	}
 	frame, _ := jpegheader.Read(source)
 	scaled := scale(decoded, box, orientation(frame.Orientation))

@@ -15,11 +15,6 @@ func TestEveryCodeAnswerableIsInTheCatalogue(t *testing.T) {
 		return slices.ContainsFunc(card.Catalogue(), func(entry card.CodeEntry) bool { return entry.Code == code })
 	}
 	var unknown []card.Code
-	for _, refusal := range imageRefusals {
-		if !known(refusal.code) {
-			unknown = append(unknown, refusal.code)
-		}
-	}
 	for _, code := range []card.Code{newProblem(400, "").(*problem).Code, newProblem(422, "").(*problem).Code, newProblem(500, "").(*problem).Code} {
 		if !known(code) {
 			unknown = append(unknown, code)

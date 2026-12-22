@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/pantafive/embisto/card"
 )
 
 var (
@@ -126,7 +128,7 @@ type Request struct {
 func (s *Signer) Verify(signature, size, encodedSource string) (Request, error) {
 	given, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(signature, "v2-"))
 	if err != nil || !hmac.Equal(given, s.mac(size, encodedSource)) {
-		return Request{}, ErrSignature
+		return Request{}, &card.Error{Code: card.CodeInvalidSignature, Err: ErrSignature}
 	}
 	format := Classic
 	if trimmed, ok := strings.CutSuffix(size, webpSuffix); ok {
@@ -138,11 +140,11 @@ func (s *Signer) Verify(signature, size, encodedSource string) (Request, error) 
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(encodedSource)
 	if err != nil {
-		return Request{}, fmt.Errorf("%w: %w", ErrSource, err)
+		return Request{}, &card.Error{Code: card.CodeInvalidURL, Err: fmt.Errorf("%w: %w", ErrSource, err)}
 	}
 	source, err := url.Parse(string(raw))
 	if err != nil || source.Scheme != "http" && source.Scheme != "https" || source.Host == "" {
-		return Request{}, ErrSource
+		return Request{}, &card.Error{Code: card.CodeInvalidURL, Err: ErrSource}
 	}
 	return Request{Source: source, Box: box, Format: format}, nil
 }
@@ -154,14 +156,14 @@ func (s *Signer) box(size string) (Box, error) {
 	}
 	match := explicitSize.FindStringSubmatch(size)
 	if match == nil {
-		return Box{}, fmt.Errorf("%w: %q", ErrSize, size)
+		return Box{}, &card.Error{Code: card.CodeInvalidSize, Err: fmt.Errorf("%w: %q", ErrSize, size)}
 	}
 	width, _ := strconv.Atoi(match[1])
 	height, _ := strconv.Atoi(match[2])
 	mode := Mode(match[3])
 	if !slices.Contains(AllowedSides, width) || !slices.Contains(AllowedSides, height) || width == 0 && height == 0 ||
 		mode == Fill && (width == 0 || height == 0) {
-		return Box{}, fmt.Errorf("%w: %q", ErrSize, size)
+		return Box{}, &card.Error{Code: card.CodeInvalidSize, Err: fmt.Errorf("%w: %q", ErrSize, size)}
 	}
 	return Box{Width: width, Height: height, Mode: mode}, nil
 }
