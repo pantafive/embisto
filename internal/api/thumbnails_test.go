@@ -43,7 +43,12 @@ func opaquePNG(t *testing.T, width, height int) []byte {
 func imageServer(t *testing.T, files map[string][]byte) (*httptest.Server, *httptest.Server, *thumbnails.Signer) {
 	t.Helper()
 	return imageServerHandler(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(files[r.URL.Path])
+		file, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(file)
 	})
 }
 
@@ -120,6 +125,7 @@ func TestImageRefusals(t *testing.T) {
 		{"unlisted size, signed", signer.Path("321x0-fit", origin.URL+"/cover.png"), http.StatusBadRequest, "invalid_size"},
 		{"too many pixels", signer.Path("card", origin.URL+"/huge.png"), http.StatusRequestEntityTooLarge, "too_many_pixels"},
 		{"svg is never served", signer.Path("card", origin.URL+"/logo.svg"), http.StatusUnsupportedMediaType, "unsupported_image"},
+		{"a source that fails", signer.Path("card", origin.URL+"/missing.png"), http.StatusFailedDependency, "fetch_failed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

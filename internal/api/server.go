@@ -2,8 +2,8 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -71,7 +71,7 @@ func NewPurger(deps Deps) http.Handler {
 	return identified(recovered(mux, deps.Log))
 }
 
-// recovered answers a request whose handler panicked with a bare 500 problem; net/http would only drop the
+// recovered answers a request whose handler panicked with the problem of internal; net/http would only drop the
 // connection.
 func recovered(next http.Handler, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +83,7 @@ func recovered(next http.Handler, log *slog.Logger) http.Handler {
 				log.ErrorContext(r.Context(), "a handler panicked", slog.Any("panic", panicked), slog.String("stack", string(debug.Stack())))
 				w.Header().Set("Content-Type", "application/problem+json")
 				w.WriteHeader(http.StatusInternalServerError)
-				if _, err := io.WriteString(w, `{"title":"Internal Server Error","status":500,"detail":"the request failed"}`); err != nil {
+				if err := json.NewEncoder(w).Encode(refusal(card.CodeInternal)); err != nil {
 					log.DebugContext(r.Context(), "the client left", slog.Any("error", err))
 				}
 			}

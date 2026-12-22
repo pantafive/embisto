@@ -171,16 +171,16 @@ func TestServerReportsRequestsByRouteNotByURL(t *testing.T) {
 	assert.Equal(t, recordedRequests{"/v1/preview 200", "unmatched 404"}, observed)
 }
 
-// uncoded fails every preview with an error that carries no code.
-type uncoded struct {
+// failingWith fails every preview with its error.
+type failingWith struct {
 	err error
 }
 
-func (u uncoded) Extract(context.Context, card.Request) (card.Result, error) {
-	return card.Result{}, u.err
+func (f failingWith) Extract(context.Context, card.Request) (card.Result, error) {
+	return card.Result{}, f.err
 }
 
-func (uncoded) Purge(context.Context, card.Request) (int, error) {
+func (failingWith) Purge(context.Context, card.Request) (int, error) {
 	return 0, nil
 }
 
@@ -194,13 +194,13 @@ func TestAnUncodedFailureIsInternalUnlessItsRequestEnded(t *testing.T) {
 		code   string
 	}{
 		{"the client left", context.Canceled, http.StatusServiceUnavailable, "canceled"},
-		{"the deadline ran out", context.DeadlineExceeded, http.StatusGatewayTimeout, "timeout"},
+		{"the deadline ran out", context.DeadlineExceeded, http.StatusFailedDependency, "timeout"},
 		{"unknown", errors.New("a layer's bug"), http.StatusInternalServerError, "internal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var observed recordedRequests
-			server := httptest.NewServer(api.NewServer(api.Deps{Previews: uncoded{tt.err}, Renderers: renderers, Requests: &observed}))
+			server := httptest.NewServer(api.NewServer(api.Deps{Previews: failingWith{tt.err}, Renderers: renderers, Requests: &observed}))
 			t.Cleanup(server.Close)
 
 			resp := get(t, server.URL+"/v1/preview?url="+url.QueryEscape("https://example.com/post"))
@@ -242,6 +242,34 @@ func TestCompatiblePathsFailInIframelysShape(t *testing.T) {
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
 	assert.Equal(t, []any{http.StatusNotFound, iframely.Error{Error: iframely.ErrorBody{Source: "embisto", Code: 404, Message: "the page or the item does not exist, or was removed"}}},
 		[]any{resp.StatusCode, got})
+}
+
+// TestAFailedPageIsAFailedDependencyButKeepsIframelysStatuses: a 5xx is embisto's own failure, so a page's is 424; the
+// compatible paths answer what Iframely's clients expect.
+func TestAFailedPageIsAFailedDependencyButKeepsIframelysStatuses(t *testing.T) {
+	tests := []struct {
+		name       string
+		failed     *card.Error
+		compatible int
+	}{
+		{"unreachable", &card.Error{Code: card.CodeFetchFailed}, http.StatusNotFound},
+		{"an error status", &card.Error{Code: card.CodeFetchFailed, Status: http.StatusServiceUnavailable}, http.StatusServiceUnavailable},
+		{"too slow", &card.Error{Code: card.CodeTimeout}, http.StatusRequestTimeout},
+		{"too large", &card.Error{Code: card.CodeTooLarge}, http.StatusRequestEntityTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(api.NewServer(api.Deps{Previews: failingWith{tt.failed}, Renderers: renderers}))
+			t.Cleanup(server.Close)
+			statuses := map[string]int{}
+
+			for _, path := range []string{"/v1/preview", "/iframely", "/oembed"} {
+				statuses[path] = get(t, server.URL+path+"?url="+url.QueryEscape("https://example.com/post")).StatusCode
+			}
+
+			assert.Equal(t, map[string]int{"/v1/preview": http.StatusFailedDependency, "/iframely": tt.compatible, "/oembed": tt.compatible}, statuses)
+		})
+	}
 }
 
 func TestSpecNamesThePublicURLAsItsServer(t *testing.T) {

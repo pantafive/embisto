@@ -97,9 +97,9 @@ A failed request returns a non-2xx status with an [RFC 9457](https://www.rfc-edi
 | `invalid_request` | 400 | A parameter is malformed or out of range, such as a negative size or a malformed language. |
 | `invalid_url` | 400 | The URL is missing, malformed, or not http/https. |
 | `blocked_url` | 403 | The URL resolves to a loopback, private, link-local or otherwise non-public address. |
-| `fetch_failed` | 502 | The page could not be fetched: the connection was refused, the status was an error, or there were too many redirects. |
-| `timeout` | 504 | The page did not answer in time. |
-| `too_large` | 502 | The page is larger than the body limit. |
+| `fetch_failed` | 424 | The page could not be fetched: the connection was refused, the status was an error, or there were too many redirects. |
+| `timeout` | 424 | The page did not answer in time. |
+| `too_large` | 424 | The page is larger than the body limit. |
 | `not_found` | 404 or 410 | The item does not exist or was removed: the page answered 404 or 410, or a provider says the video or post is gone. |
 | `unknown_format` | 400 | The server has no such `format`. |
 | `busy` | 503 | The server is making as many previews as `EMBISTO_MAX_CONCURRENT_PREVIEWS` allows; `Retry-After` says when to ask again. |
@@ -107,5 +107,9 @@ A failed request returns a non-2xx status with an [RFC 9457](https://www.rfc-edi
 | `cache_unavailable` | 503 | The shared cache did not answer a purge. |
 | `canceled` | 503 | The client closed the request before the preview was ready. |
 | `internal` | 500 | embisto itself failed; the cause is logged, never answered. |
+
+A page that failed is 424, so a 5xx is never the page's.
+
+Decide by `code` whether to ask again, not by the status: many HTTP libraries repeat only 502, 503 and 504 by themselves. `busy` is worth asking again after `Retry-After`; `fetch_failed` and `timeout` once the failure has left the cache, as `Cache-Control` says. The other failures of a preview repeat until the request, the page or the server changes.
 
 The codes of `/i/` are in [thumbnails](thumbnails.md). `card.Catalogue()` lists every code with its status and the words a client is shown; the `code` enum in `/openapi.json` is generated from it. A `card.Error`'s text is always the catalogue's words or a detail written for clients: what went wrong underneath, which may name a resolved address or quote a page, is only logged.
