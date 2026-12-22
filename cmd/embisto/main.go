@@ -32,13 +32,13 @@ const (
 	// unreadyFor is how long a stopping server reports not ready while still serving, so the load balancer stops
 	// sending before the server stops taking.
 	unreadyFor = 5 * time.Second
-	// lockTTL outlasts the slowest preview: the core's timeout, with the enrichers and the home page after it, twice
-	// over. A holder that crashed frees the lock this soon.
+	// lockTTL outlasts the slowest preview: the wait for a slot and the core's timeout, twice over. A holder that
+	// crashed frees the lock this soon.
 	lockTTL = 15 * time.Second
 	// readTimeout bounds reading a request; none has a body worth waiting for.
 	readTimeout = 15 * time.Second
-	// writeTimeout bounds a whole answer. The slowest is a preview that waited lockTTL for another instance and then
-	// made itself, or a picture fetched and resized; both end well within it.
+	// writeTimeout bounds a whole answer. The slowest is a preview that waited lockTTL for another instance, then for
+	// a slot, and then made itself, or a picture fetched and resized; both end well within it.
 	writeTimeout = 45 * time.Second
 	// idleTimeout is how long a kept-alive connection may sit between requests.
 	idleTimeout = 2 * time.Minute

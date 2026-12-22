@@ -17,7 +17,7 @@ The server reads its settings from the environment; `embisto help` lists its com
 | `EMBISTO_CACHE_MIN_TTL` | `5m` | The minimum default lifetime when the origin supplies no caching policy; never overrides an explicit origin lifetime or restriction. |
 | `EMBISTO_CACHE_MAX_TTL` | `24h` | The longest time a preview is kept, whatever its page allows. |
 | `EMBISTO_CACHE_URL` | | A `redis://` or `rediss://` URL of a cache shared by every instance: Redis, Valkey, KeyDB or Dragonfly. Empty keeps previews in each instance's memory. |
-| `EMBISTO_MAX_CONCURRENT_PREVIEWS` | `32` | How many previews an instance makes at once. Any more is refused with 503 `busy` and `Retry-After`; a preview served from the cache, or one a request already waits for, takes no slot. |
+| `EMBISTO_MAX_CONCURRENT_PREVIEWS` | `32` | How many previews an instance makes at once. Any more waits up to two seconds for a slot, in order of arrival, then is refused with 503 `busy` and `Retry-After`; at most four wait per slot, and one more is refused at once. A preview served from the cache, or one a request already waits for, takes no slot. |
 | `EMBISTO_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON. |
 
 ## Memory

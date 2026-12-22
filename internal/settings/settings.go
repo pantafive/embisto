@@ -67,7 +67,7 @@ type Settings struct {
 	CacheMinTTL time.Duration
 	CacheMaxTTL time.Duration
 	FailureTTL  time.Duration
-	// MaxConcurrentPreviews is how many previews are made at once; any more is refused as busy.
+	// MaxConcurrentPreviews is how many previews are made at once; any more waits for a slot, then is refused as busy.
 	MaxConcurrentPreviews int
 	LogLevel              slog.Level
 }

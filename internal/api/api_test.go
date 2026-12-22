@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -466,53 +467,45 @@ func TestPreviewAnswers500WhenATemplateFailsOnARealCard(t *testing.T) {
 }
 
 func TestPreviewsBeyondTheLimitAreRefusedAsBusyButHitsAreServed(t *testing.T) {
-	arrived, held := make(chan struct{}), make(chan struct{})
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		if r.URL.Path == "/slow" {
-			arrived <- struct{}{}
-			<-held
+	synctest.Test(t, func(t *testing.T) {
+		held := make(chan struct{})
+		stub := extractorFunc(func(_ context.Context, req card.Request) (card.Result, error) {
+			if strings.HasSuffix(req.URL, "/slow") {
+				<-held
+			}
+			return card.Result{Preview: card.Preview{Title: "Hello"}}, nil
+		})
+		previews := cache.New(api.Limited(stub, 1), cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})
+		handler := api.NewServer(api.Deps{Previews: previews, Renderers: renderers})
+		ask := func(route, path string) *httptest.ResponseRecorder {
+			answer := httptest.NewRecorder()
+			handler.ServeHTTP(answer, httptest.NewRequestWithContext(t.Context(), http.MethodGet, route+"?url="+url.QueryEscape("https://example.com"+path), nil))
+			return answer
 		}
-		_, _ = io.WriteString(w, "<title>Hello</title>")
-	}))
-	t.Cleanup(site.Close)
-	release := sync.OnceFunc(func() { close(held) })
-	t.Cleanup(release)
-	opts := embisto.Defaults()
-	opts.AllowedNetworks = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	previews := cache.New(api.Limited(embisto.New(opts), 1), cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})
-	server := httptest.NewServer(api.NewServer(api.Deps{Previews: previews, Renderers: renderers}))
-	t.Cleanup(server.Close)
-	previewOf := func(path string) string { return server.URL + "/v1/preview?url=" + url.QueryEscape(site.URL+path) }
-	get(t, previewOf("/cached"))
-	slow := make(chan int, 1)
-	go func() {
-		defer close(slow)
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, previewOf("/slow"), nil)
-		if err != nil {
-			return
-		}
-		if resp, err := http.DefaultClient.Do(req); err == nil {
-			_ = resp.Body.Close()
-			slow <- resp.StatusCode
-		}
-	}()
-	<-arrived
+		ask("/v1/preview", "/cached")
+		var slow, busy, compatible *httptest.ResponseRecorder
+		var asked sync.WaitGroup
+		asked.Go(func() { slow = ask("/v1/preview", "/slow") })
+		synctest.Wait()
 
-	busy := get(t, previewOf("/other"))
-	compatible := get(t, server.URL+"/iframely?url="+url.QueryEscape(site.URL+"/other"))
-	hit := get(t, previewOf("/cached"))
-	release()
-	slowStatus := <-slow
-	again := get(t, previewOf("/other"))
+		var refused sync.WaitGroup
+		refused.Go(func() { busy = ask("/v1/preview", "/other") })
+		refused.Go(func() { compatible = ask("/iframely", "/another") })
+		synctest.Wait()
+		hit := ask("/v1/preview", "/cached")
+		refused.Wait()
+		close(held)
+		asked.Wait()
+		again := ask("/v1/preview", "/other")
 
-	var refused struct {
-		Code string `json:"code"`
-	}
-	require.NoError(t, json.NewDecoder(busy.Body).Decode(&refused))
-	assert.Equal(t, []any{http.StatusServiceUnavailable, "busy", "1", http.StatusServiceUnavailable, "1", http.StatusOK, http.StatusOK, http.StatusOK}, []any{
-		busy.StatusCode, refused.Code, busy.Header.Get("Retry-After"), compatible.StatusCode, compatible.Header.Get("Retry-After"),
-		hit.StatusCode, slowStatus, again.StatusCode,
+		var problem struct {
+			Code string `json:"code"`
+		}
+		require.NoError(t, json.NewDecoder(busy.Body).Decode(&problem))
+		assert.Equal(t, []any{http.StatusServiceUnavailable, "busy", "1", http.StatusServiceUnavailable, "1", http.StatusOK, http.StatusOK, http.StatusOK}, []any{
+			busy.Code, problem.Code, busy.Header().Get("Retry-After"), compatible.Code, compatible.Header().Get("Retry-After"),
+			hit.Code, slow.Code, again.Code,
+		})
 	})
 }
 
