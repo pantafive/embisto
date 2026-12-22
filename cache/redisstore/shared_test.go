@@ -2,9 +2,11 @@ package redisstore_test
 
 import (
 	"context"
+	"net/http/httptest"
 	"net/netip"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -53,4 +55,18 @@ func TestACallerThatGaveUpLeavesTheSharedStoreUp(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, observer.events)
+}
+
+func TestTheLockIsGrantedWhileRedisDoesNotAnswer(t *testing.T) {
+	stopped := httptest.NewServer(nil)
+	stopped.Close()
+	shared, err := redisstore.New("redis://"+stopped.Listener.Addr().String(), redisstore.Options{})
+	require.NoError(t, err)
+
+	_, asked, err := shared.Lock(t.Context(), "k", time.Minute)
+	require.NoError(t, err)
+	_, knownDown, err := shared.Lock(t.Context(), "k", time.Minute)
+
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true, true}, []bool{asked, knownDown})
 }
