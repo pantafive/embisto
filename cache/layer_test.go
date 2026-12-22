@@ -57,7 +57,7 @@ var now = time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 var options = cache.Options{Now: func() time.Time { return now }}
 
 func memory() *cache.Memory {
-	return cache.NewMemory(1<<20, func() time.Time { return now })
+	return cache.NewMemory(1 << 20)
 }
 
 // recorder hears what a layer does.
@@ -218,6 +218,46 @@ func TestLayerReadsAFailureKeptByAnOlderVersion(t *testing.T) {
 	assert.Equal(t, []any{card.CodeNotFound, http.StatusGone, http.StatusGone}, []any{failed.Code, failed.PageStatus, failed.HTTPStatus()})
 }
 
+// shared is a store two instances use, with one lock between them.
+type shared struct {
+	*cache.Memory
+
+	lock sync.Mutex
+}
+
+func (s *shared) Lock(context.Context, string, time.Duration) (func(context.Context) error, bool, error) {
+	if !s.lock.TryLock() {
+		return nil, false, nil
+	}
+	return func(context.Context) error {
+		s.lock.Unlock()
+		return nil
+	}, true, nil
+}
+
+func TestInstancesMakeOnePreviewBetweenThemWhenTheirStoreLocks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		next, store := &counted{release: make(chan struct{})}, &shared{Memory: memory()}
+		titles := make([]string, 2)
+		errs := make([]error, 2)
+		var instances sync.WaitGroup
+		for i := range titles {
+			previews := cache.New(next, store, cache.Options{})
+			instances.Go(func() {
+				var result card.Result
+				result, errs[i] = previews.Extract(context.Background(), card.Request{URL: "https://example.com"})
+				titles[i] = result.Preview.Title
+			})
+		}
+		synctest.Wait() // both missed: one makes the preview, the other waits for it
+		close(next.release)
+		instances.Wait()
+
+		require.Equal(t, []error{nil, nil}, errs)
+		assert.Equal(t, []any{[]string{"cached", "cached"}, int32(1)}, []any{titles, next.calls.Load()})
+	})
+}
+
 func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -258,7 +298,7 @@ func TestLayerTreatsAnEntryPastItsExpiryAsStale(t *testing.T) {
 	opts.Now = func() time.Time { return clock }
 	observer := &recorder{}
 	opts.Observer = observer
-	previews := cache.New(released(nil), cache.NewMemory(1<<20, opts.Now), opts)
+	previews := cache.New(released(nil), cache.NewMemory(1<<20), opts)
 	req := card.Request{URL: "https://example.com/post"}
 	_, err := previews.Extract(context.Background(), req)
 	require.NoError(t, err)
@@ -337,15 +377,15 @@ func TestStackedLayersKeepAPreviewNoLongerThanItsOriginAllows(t *testing.T) {
 	opts := options
 	opts.Now = func() time.Time { return clock }
 	next := released(nil)
-	inner := cache.New(next, cache.NewMemory(1<<20, opts.Now), opts)
-	outer := cache.New(inner, cache.NewMemory(1<<20, opts.Now), opts)
+	inner := cache.New(next, cache.NewMemory(1<<20), opts)
+	outer := cache.New(inner, cache.NewMemory(1<<20), opts)
 	req := card.Request{URL: "https://example.com/post"}
 
 	made, err := outer.Extract(context.Background(), req)
 	require.NoError(t, err)
 	clock = clock.Add(4 * time.Minute)
 	// A second outer layer, empty, meets the inner one's entry four minutes old.
-	later, err := cache.New(inner, cache.NewMemory(1<<20, opts.Now), opts).Extract(context.Background(), req)
+	later, err := cache.New(inner, cache.NewMemory(1<<20), opts).Extract(context.Background(), req)
 	require.NoError(t, err)
 	purged, err := outer.Purge(context.Background(), req)
 

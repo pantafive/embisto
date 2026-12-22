@@ -3,6 +3,7 @@ package cache_test
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -11,30 +12,24 @@ import (
 	"github.com/pantafive/embisto/cache"
 )
 
-type clock struct {
-	at time.Time
-}
-
-func (c *clock) now() time.Time {
-	return c.at
-}
-
 func TestMemoryForgetsAValueOnceItExpires(t *testing.T) {
-	ctx, clock := context.Background(), &clock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	memory := cache.NewMemory(1<<20, clock.now)
-	require.NoError(t, memory.Set(ctx, "g", "k", []byte("v"), time.Minute))
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		memory := cache.NewMemory(1 << 20)
+		require.NoError(t, memory.Set(ctx, "g", "k", []byte("v"), time.Minute))
 
-	clock.at = clock.at.Add(time.Minute)
-	_, ok, err := memory.Get(ctx, "k")
+		time.Sleep(time.Minute)
+		_, ok, err := memory.Get(ctx, "k")
 
-	require.NoError(t, err)
-	assert.False(t, ok)
+		require.NoError(t, err)
+		assert.False(t, ok)
+	})
 }
 
 func TestMemoryEvictsTheLeastRecentlyUsedWhenOverBudget(t *testing.T) {
-	ctx, clock := context.Background(), &clock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	ctx := context.Background()
 	// Room for two entries of this size, each costing its key, group, value and overhead.
-	memory := cache.NewMemory(2*cache.CostOf("g", "a", 100), clock.now)
+	memory := cache.NewMemory(2 * cache.CostOf("g", "a", 100))
 	value := make([]byte, 100)
 	require.NoError(t, memory.Set(ctx, "g", "a", value, time.Hour))
 	require.NoError(t, memory.Set(ctx, "g", "b", value, time.Hour))
@@ -54,7 +49,7 @@ func TestMemoryEvictsTheLeastRecentlyUsedWhenOverBudget(t *testing.T) {
 
 func TestMemoryKeepsNothingLargerThanItsWholeBudget(t *testing.T) {
 	ctx := context.Background()
-	memory := cache.NewMemory(1<<10, nil)
+	memory := cache.NewMemory(1 << 10)
 
 	require.NoError(t, memory.Set(ctx, "g", "huge", make([]byte, 4<<10), time.Hour))
 	_, ok, err := memory.Get(ctx, "huge")
@@ -65,7 +60,7 @@ func TestMemoryKeepsNothingLargerThanItsWholeBudget(t *testing.T) {
 
 func TestMemoryDropsAGroupWithoutTouchingOthers(t *testing.T) {
 	ctx := context.Background()
-	memory := cache.NewMemory(1<<20, nil)
+	memory := cache.NewMemory(1 << 20)
 	for _, entry := range [][2]string{{"a", "a1"}, {"a", "a2"}, {"b", "b1"}} {
 		require.NoError(t, memory.Set(ctx, entry[0], entry[1], []byte("v"), time.Hour))
 	}

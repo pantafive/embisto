@@ -68,7 +68,7 @@ func (panicking) Provide(context.Context, card.Input) (card.Facts, error) {
 
 func servedThroughCache(t *testing.T, opts embisto.Options) *httptest.Server {
 	t.Helper()
-	previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})
+	previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})
 	server := httptest.NewServer(api.NewServer(api.Deps{Previews: previews, Renderers: renderers}))
 	t.Cleanup(server.Close)
 	return server

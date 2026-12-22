@@ -40,7 +40,7 @@ func site(t *testing.T, homes *atomic.Int32) *httptest.Server {
 }
 
 func source() *homepage.Source {
-	return homepage.New(cache.NewMemory(1<<20, nil), homepage.Options{TTL: time.Hour, FailureTTL: time.Minute, Timeout: time.Minute})
+	return homepage.New(cache.NewMemory(1<<20), homepage.Options{TTL: time.Hour, FailureTTL: time.Minute, Timeout: time.Minute})
 }
 
 func input(t *testing.T, raw string) card.Input {

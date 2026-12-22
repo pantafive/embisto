@@ -1,17 +1,17 @@
-package cache_test
+package redisstore_test
 
 import (
 	"context"
 	"net/netip"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/pantafive/embisto"
 	"github.com/pantafive/embisto/cache"
+	"github.com/pantafive/embisto/cache/redisstore"
 	"github.com/pantafive/embisto/card"
 	"github.com/pantafive/embisto/internal/valkeytest"
 )
@@ -41,11 +41,9 @@ func (b *backends) RedisFailed() {
 func TestACallerThatGaveUpLeavesTheSharedStoreUp(t *testing.T) {
 	valkey := valkeytest.Start(t)
 	observer := &backends{}
-	shared, err := cache.NewRedis(valkey.URL, cache.RedisOptions{Observer: observer})
+	shared, err := redisstore.New(valkey.URL, redisstore.Options{Observer: observer})
 	require.NoError(t, err)
-	opts := options
-	opts.Now, opts.Locker = time.Now, shared
-	previews := cache.New(localCore(), shared, opts)
+	previews := cache.New(localCore(), shared, cache.Options{})
 	gaveUp, cancel := context.WithCancel(context.Background())
 	cancel()
 

@@ -368,7 +368,7 @@ func cachedServer(t *testing.T) (*httptest.Server, *httptest.Server, *httptest.S
 	t.Cleanup(site.Close)
 	opts := embisto.Defaults()
 	opts.AllowedNetworks = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20, nil), cache.Options{})
+	previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20), cache.Options{})
 	server := httptest.NewServer(api.NewServer(api.Deps{Previews: previews, Renderers: renderers}))
 	t.Cleanup(server.Close)
 	purger := httptest.NewServer(api.NewPurger(api.Deps{Previews: previews}))
@@ -500,7 +500,7 @@ func TestPreviewsBeyondTheLimitAreRefusedAsBusyButHitsAreServed(t *testing.T) {
 			}
 			return card.Result{Preview: card.Preview{Title: "Hello"}}, nil
 		})
-		previews := cache.New(api.Limited(stub, 1), cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})
+		previews := cache.New(api.Limited(stub, 1), cache.NewMemory(1<<20), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})
 		handler := api.NewServer(api.Deps{Previews: previews, Renderers: renderers})
 		ask := func(route, path string) *httptest.ResponseRecorder {
 			answer := httptest.NewRecorder()
@@ -547,7 +547,7 @@ func TestRestrictedPreviewsAreNeitherStoredNorSharedDownstream(t *testing.T) {
 			opts := embisto.Defaults()
 			opts.AllowedNetworks = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 			opts.Enrichers = []card.Enricher{}
-			previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20, nil), cache.Options{})
+			previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20), cache.Options{})
 			server := httptest.NewServer(api.NewServer(api.Deps{Previews: previews, Renderers: renderers}))
 			defer server.Close()
 			for i := 1; i <= 2; i++ {

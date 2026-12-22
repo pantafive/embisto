@@ -7,12 +7,13 @@
 // such as the cache in package cache, so layers stack in any order:
 //
 //	core := embisto.New(embisto.Defaults())
-//	previews := cache.New(core, cache.NewMemory(64<<20, nil), cache.Options{})
+//	previews := cache.New(core, cache.NewMemory(64<<20), cache.Options{})
 //	result, err := previews.Extract(ctx, card.Request{URL: "https://github.com"})
 //
 // Empty cache.Options keep a preview as long as its page allows, up to 24 hours: an hour when the page says nothing.
 // A failure is kept for a minute.
 //
 // The modules of each stage are in their own packages: site providers in sites, output formats in render, with
-// Iframely's shapes in iframely, and thumbnails in thumbnails. The contract they share is package card.
+// Iframely's shapes in iframely, thumbnails in thumbnails, and the cache's store in Redis in cache/redisstore. The
+// contract they share is package card.
 package embisto

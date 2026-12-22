@@ -1,4 +1,4 @@
-package cache
+package redisstore
 
 import (
 	"context"
@@ -47,7 +47,7 @@ end
 return 0`)
 
 // redisStore is the store in Redis or anything that speaks its protocol (Valkey, KeyDB, Dragonfly), shared by every
-// instance, with the lock that lets them make one preview between them; Redis wraps it with a fallback.
+// instance, with the lock that lets them make one preview between them; Store wraps it with a fallback.
 type redisStore struct {
 	client redis.UniversalClient
 }

@@ -207,7 +207,7 @@ func TestACallersExpiredDeadlineIsATimeout(t *testing.T) {
 		previews card.Extractor
 	}{
 		{"from the core", core},
-		{"through the cache", cache.New(core, cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})},
+		{"through the cache", cache.New(core, cache.NewMemory(1<<20), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/pantafive/embisto"
 	"github.com/pantafive/embisto/cache"
+	"github.com/pantafive/embisto/cache/redisstore"
 	"github.com/pantafive/embisto/card"
 	"github.com/pantafive/embisto/internal/api"
 	"github.com/pantafive/embisto/internal/logging"
@@ -137,11 +138,11 @@ func runServer(ctx context.Context, environ func() []string) error {
 }
 
 // sharedStore is the store instances share, when the settings name one; nil keeps each instance's own.
-func sharedStore(loaded settings.Settings, log *slog.Logger, measured *metrics.Metrics) (*cache.Redis, error) {
+func sharedStore(loaded settings.Settings, log *slog.Logger, measured *metrics.Metrics) (*redisstore.Store, error) {
 	if loaded.CacheURL == "" {
 		return nil, nil //nolint:nilnil // no shared store is no failure
 	}
-	shared, err := cache.NewRedis(loaded.CacheURL, cache.RedisOptions{Fallback: cache.NewMemory(max(1<<20, loaded.CacheMemory), nil), Log: log, Observer: measured})
+	shared, err := redisstore.New(loaded.CacheURL, redisstore.Options{Fallback: cache.NewMemory(max(1<<20, loaded.CacheMemory)), Log: log, Observer: measured})
 	if err != nil {
 		return nil, fmt.Errorf("the shared cache: %w", err)
 	}
@@ -151,17 +152,16 @@ func sharedStore(loaded settings.Settings, log *slog.Logger, measured *metrics.M
 
 // layered wraps the core in the server's cache: the shared store, whose instances agree through its locks, or this
 // instance's memory.
-func layered(core card.Extractor, shared *cache.Redis, loaded settings.Settings, log *slog.Logger, measured *metrics.Metrics) card.Extractor {
+func layered(core card.Extractor, shared *redisstore.Store, loaded settings.Settings, log *slog.Logger, measured *metrics.Metrics) card.Extractor {
 	opts := cache.Options{
 		TTL: loaded.CacheTTL, MaxTTL: loaded.CacheMaxTTL,
 		LockTTL: lockTTL, Log: log, Observer: measured,
 	}
 	switch {
 	case shared != nil:
-		opts.Locker = shared
 		return cache.New(core, shared, opts)
 	case loaded.CacheMemory > 0:
-		return cache.New(core, cache.NewMemory(loaded.CacheMemory, nil), opts)
+		return cache.New(core, cache.NewMemory(loaded.CacheMemory), opts)
 	default:
 		return core
 	}
