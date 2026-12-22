@@ -89,8 +89,10 @@ type entry struct {
 	Status    int            `json:"status,omitempty"`
 	Detail    string         `json:"detail,omitempty"`
 	ExpiresAt time.Time      `json:"expires_at"`
-	// err is the failure itself, for the callers waiting on this request. The store never keeps it: its cause can name
-	// addresses.
+	// cause is what a failure with a code wraps, for the callers waiting on this request. The store never keeps it: it
+	// can name addresses.
+	cause error
+	// err is a failure without a code, such as a caller that gave up; it is not kept.
 	err error
 }
 
@@ -109,7 +111,7 @@ func (l *Layer) Extract(ctx context.Context, req card.Request) (card.Result, err
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				l.opts.Log.ErrorContext(ctx, "a layer panicked; the preview fails", slog.Any("panic", recovered), slog.String("stack", string(debug.Stack())))
-				filled = entry{err: &card.Error{Code: card.CodeInternal, Err: fmt.Errorf("panic: %v", recovered)}} //nolint:err113 // the panic's own value
+				filled = entry{Code: card.CodeInternal, cause: fmt.Errorf("panic: %v", recovered)} //nolint:err113 // the panic's own value
 			}
 		}()
 		// One caller giving up must not fail the others waiting on the same preview; the core has its own timeout.
@@ -221,7 +223,7 @@ func (l *Layer) make(ctx context.Context, key cacheKey, req card.Request) entry 
 		if !ok {
 			return entry{err: err}
 		}
-		kept = entry{Code: failed.Code, Status: failed.Status, Detail: failed.Detail, Made: l.opts.Now(), err: err}
+		kept = entry{Code: failed.Code, Status: failed.Status, Detail: failed.Detail, Made: l.opts.Now(), cause: failed.Err}
 		ttl, source = l.opts.FailureTTL, TTLFailure
 	}
 	// A layer inside that keeps the preview less long bounds this one: an outer cache never outlives an inner one.
@@ -297,9 +299,9 @@ func (l *Layer) result(found entry) (card.Result, error) {
 	served := card.Result{Expires: found.ExpiresAt}
 	switch {
 	case found.err != nil:
-		return served, found.err
+		return card.Result{}, found.err
 	case found.Preview == nil:
-		return served, &card.Error{Code: found.Code, Status: found.Status, Detail: found.Detail}
+		return served, &card.Error{Code: found.Code, Status: found.Status, Detail: found.Detail, Err: found.cause}
 	}
 	served.Preview, served.Provider, served.Freshness = *found.Preview, found.Provider, found.Freshness
 	if served.Freshness.Known {

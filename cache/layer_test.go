@@ -155,6 +155,34 @@ func TestLayerGivesEveryCallerOfASharedRequestAPreviewOfItsOwn(t *testing.T) {
 	})
 }
 
+// Callers waiting on one request that failed once got the same error, so one that wrote to its detail changed what the
+// others read.
+func TestLayerGivesEveryCallerOfASharedFailureAnErrorOfItsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cause := errors.New("connection refused")
+		next := &counted{release: make(chan struct{}), err: &card.Error{Code: card.CodeFetchFailed, Err: cause}}
+		previews := cache.New(next, memory(), options)
+		errs := make([]error, 2)
+		var callers sync.WaitGroup
+		for i := range errs {
+			callers.Go(func() {
+				_, errs[i] = previews.Extract(context.Background(), card.Request{URL: "https://example.com"})
+			})
+		}
+		synctest.Wait() // both wait on the one request
+		close(next.release)
+		callers.Wait()
+		require.ErrorIs(t, errs[0], cause)
+		require.ErrorIs(t, errs[1], cause)
+		changed, isCoded := errors.AsType[*card.Error](errs[0])
+		require.True(t, isCoded)
+
+		changed.Detail = "changed"
+
+		assert.Equal(t, []any{card.CodeFetchFailed.Text(), int32(1)}, []any{errs[1].Error(), next.calls.Load()})
+	})
+}
+
 func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {
 	tests := []struct {
 		name      string
