@@ -28,11 +28,9 @@ const (
 	// defaultMaxConcurrentPreviews is far more than an instance makes at once for ordinary traffic, few enough that
 	// pages being read stay a fraction of the memory the rest takes.
 	defaultMaxConcurrentPreviews = 32
-	// cacheTTL is how long a preview is served from the cache when its origin says nothing, unless
-	// EMBISTO_CACHE_MIN_TTL is longer: pages change their cards rarely.
-	cacheTTL = time.Hour
-	// defaultMinTTL bounds the default lifetime only when the origin supplies no caching policy.
-	defaultMinTTL = 5 * time.Minute
+	// defaultTTL is how long a preview is served from the cache when its origin says nothing: pages change their cards
+	// rarely.
+	defaultTTL    = time.Hour
 	defaultMaxTTL = 24 * time.Hour
 )
 
@@ -59,7 +57,7 @@ type Settings struct {
 	// CacheMemory is how many bytes of previews the in-memory cache holds; zero turns it off, but not a shared cache,
 	// whose stand-in while it does not answer holds at least a MiB.
 	CacheMemory int64
-	// CacheTTL is how long a preview is kept when its origin says nothing.
+	// CacheTTL is how long a preview is kept when its origin says nothing, CacheMaxTTL permitting; negative keeps none.
 	CacheTTL time.Duration
 	// CacheMaxTTL is the longest any preview is kept; negative is no cap.
 	CacheMaxTTL time.Duration
@@ -132,21 +130,22 @@ func (s *Settings) readCache(env map[string]string) error {
 	if s.CacheMemory, err = bytesOf(env, "EMBISTO_CACHE_MEMORY", defaultCacheMemory); err != nil {
 		return err
 	}
-	minTTL, err := duration(env, "EMBISTO_CACHE_MIN_TTL", defaultMinTTL)
+	if env["EMBISTO_CACHE_MIN_TTL"] != "" {
+		return fmt.Errorf("%w: EMBISTO_CACHE_MIN_TTL is replaced by EMBISTO_CACHE_TTL, how long a preview is kept when its page says nothing about caching", ErrInvalid)
+	}
+	ttl, err := duration(env, "EMBISTO_CACHE_TTL", defaultTTL)
 	if err != nil {
 		return err
 	}
-	if s.CacheMaxTTL, err = duration(env, "EMBISTO_CACHE_MAX_TTL", defaultMaxTTL); err != nil {
+	maxTTL, err := duration(env, "EMBISTO_CACHE_MAX_TTL", defaultMaxTTL)
+	if err != nil {
 		return err
 	}
-	if minTTL > s.CacheMaxTTL {
-		return fmt.Errorf("%w: EMBISTO_CACHE_MIN_TTL=%s is over EMBISTO_CACHE_MAX_TTL=%s", ErrInvalid, minTTL, s.CacheMaxTTL)
+	if env["EMBISTO_CACHE_TTL"] != "" && maxTTL > 0 && ttl > maxTTL {
+		return fmt.Errorf("%w: EMBISTO_CACHE_TTL=%s is over EMBISTO_CACHE_MAX_TTL=%s", ErrInvalid, ttl, maxTTL)
 	}
-	s.CacheTTL = max(cacheTTL, minTTL)
-	if s.CacheMaxTTL == 0 {
-		// The variable's zero is no cap; the cache's own is its default.
-		s.CacheMaxTTL = -1
-	}
+	// The variables' zeros keep none and lift the cap; the cache's own zeros are its defaults.
+	s.CacheTTL, s.CacheMaxTTL = cmp.Or(ttl, -1), cmp.Or(maxTTL, -1)
 	return nil
 }
 
