@@ -3,6 +3,7 @@ package golden_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
@@ -118,6 +119,24 @@ func TestASizeNoPictureHasIsUnknown(t *testing.T) {
 			assert.Equal(t, media, got.Links[file].Media)
 		})
 	}
+}
+
+// TestACallerThatGivesUpIsNoPoorCard: a card its caller left was counted as an error and logged as poor, though
+// nothing was wrong with its page.
+func TestACallerThatGivesUpIsNoPoorCard(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var logged strings.Builder
+	observer := &recorder{}
+	opts := embisto.Defaults()
+	opts.Fetcher, opts.HomePages, opts.Observer = leaving{cancel: cancel}, nil, observer
+	opts.Log = slog.New(slog.NewTextHandler(&logged, nil))
+
+	_, err := embisto.New(opts).Extract(ctx, card.Request{URL: "https://example.com/post"})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, []string{"fetched page ok", "fetched oembed canceled"}, observer.events)
+	assert.NotContains(t, logged.String(), "poor card")
 }
 
 // stalled serves nothing until the request's context ends.
