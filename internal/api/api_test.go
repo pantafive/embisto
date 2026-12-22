@@ -368,7 +368,7 @@ func cachedServer(t *testing.T) (*httptest.Server, *httptest.Server, *httptest.S
 	t.Cleanup(site.Close)
 	opts := embisto.Defaults()
 	opts.AllowedNetworks = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, MinTTL: time.Minute, MaxTTL: 24 * time.Hour, FailureTTL: time.Minute})
+	previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20, nil), cache.Options{})
 	server := httptest.NewServer(api.NewServer(api.Deps{Previews: previews, Renderers: renderers}))
 	t.Cleanup(server.Close)
 	purger := httptest.NewServer(api.NewPurger(api.Deps{Previews: previews}))
@@ -547,7 +547,7 @@ func TestRestrictedPreviewsAreNeitherStoredNorSharedDownstream(t *testing.T) {
 			opts := embisto.Defaults()
 			opts.AllowedNetworks = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 			opts.Enrichers = []card.Enricher{}
-			previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, MinTTL: time.Minute})
+			previews := cache.New(embisto.New(opts), cache.NewMemory(1<<20, nil), cache.Options{})
 			server := httptest.NewServer(api.NewServer(api.Deps{Previews: previews, Renderers: renderers}))
 			defer server.Close()
 			for i := 1; i <= 2; i++ {

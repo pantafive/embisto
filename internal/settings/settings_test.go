@@ -30,7 +30,7 @@ func TestLoadReadsTheEnvironment(t *testing.T) {
 			{Name: "tiny", Box: thumbnails.Box{Width: 64, Height: 64, Mode: thumbnails.Fill}},
 			{Name: "wide", Box: thumbnails.Box{Width: 960, Mode: thumbnails.Fit}},
 		},
-		CacheURL: "redis://cache:6379/0", CacheMemory: 256 << 20, CacheTTL: time.Hour, CacheMinTTL: time.Minute, CacheMaxTTL: 2 * time.Hour, FailureTTL: time.Minute, MaxConcurrentPreviews: 8, LogLevel: slog.LevelDebug,
+		CacheURL: "redis://cache:6379/0", CacheMemory: 256 << 20, CacheTTL: time.Hour, CacheMaxTTL: 2 * time.Hour, MaxConcurrentPreviews: 8, LogLevel: slog.LevelDebug,
 	}, loaded)
 }
 
@@ -39,8 +39,27 @@ func TestLoadDefaultsAnEmptyEnvironment(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, settings.Settings{
-		Addr: ":8080", MetricsAddr: ":9090", DefaultAcceptLanguage: "en", ImagePresets: thumbnails.DefaultPresets, CacheMemory: 128 << 20, CacheTTL: time.Hour, CacheMinTTL: 5 * time.Minute, CacheMaxTTL: 24 * time.Hour, FailureTTL: time.Minute, MaxConcurrentPreviews: 32,
+		Addr: ":8080", MetricsAddr: ":9090", DefaultAcceptLanguage: "en", ImagePresets: thumbnails.DefaultPresets, CacheMemory: 128 << 20, CacheTTL: time.Hour, CacheMaxTTL: 24 * time.Hour, MaxConcurrentPreviews: 32,
 	}, loaded)
+}
+
+func TestLoadWorksOutHowLongPreviewsAreKept(t *testing.T) {
+	tests := []struct {
+		name        string
+		environ     []string
+		ttl, maxTTL time.Duration
+	}{
+		{"a minimum over an hour", []string{"EMBISTO_CACHE_MIN_TTL=2h"}, 2 * time.Hour, 24 * time.Hour},
+		{"no cap", []string{"EMBISTO_CACHE_MIN_TTL=0", "EMBISTO_CACHE_MAX_TTL=0"}, time.Hour, -1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			loaded, err := settings.Load(environ(tt.environ...))
+
+			require.NoError(t, err)
+			assert.Equal(t, []time.Duration{tt.ttl, tt.maxTTL}, []time.Duration{loaded.CacheTTL, loaded.CacheMaxTTL})
+		})
+	}
 }
 
 func TestLoadRefusesWhatItCannotHonour(t *testing.T) {

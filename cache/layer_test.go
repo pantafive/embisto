@@ -53,10 +53,8 @@ func released(err error) *counted {
 
 var now = time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 
-// options keep a preview at least five minutes and at most a day, an hour when the origin says nothing.
-var options = cache.Options{
-	TTL: time.Hour, MinTTL: 5 * time.Minute, MaxTTL: 24 * time.Hour, FailureTTL: time.Minute, Now: func() time.Time { return now },
-}
+// options are the defaults, at a time that stands still.
+var options = cache.Options{Now: func() time.Time { return now }}
 
 func memory() *cache.Memory {
 	return cache.NewMemory(1<<20, func() time.Time { return now })
@@ -227,7 +225,7 @@ func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {
 		want      time.Duration
 	}{
 		{"what the origin says", card.Freshness{MaxAge: 10 * time.Minute, Known: true}, 10 * time.Minute},
-		{"origin shorter than minimum", card.Freshness{Known: true, MaxAge: time.Second}, time.Second},
+		{"what the origin says, however short", card.Freshness{Known: true, MaxAge: time.Second}, time.Second},
 		{"no longer than the maximum", card.Freshness{MaxAge: 1000 * time.Hour, Known: true}, 24 * time.Hour},
 		{"the default when it says nothing", card.Freshness{}, time.Hour},
 	}
@@ -390,26 +388,26 @@ func TestPurgeReachesWhatTheCoreRemembersOfTheSite(t *testing.T) {
 	assert.Equal(t, []any{2, int32(2)}, []any{purged, homes.Load()})
 }
 
-// TestTheBoundsHoldForAPageThatSaysNothing: the default for a page without caching headers once escaped them.
-func TestTheBoundsHoldForAPageThatSaysNothing(t *testing.T) {
+func TestLayerKeepsByTheOptionsGiven(t *testing.T) {
 	tests := []struct {
-		name     string
-		min, max time.Duration
-		want     time.Duration
+		name string
+		opts cache.Options
+		next card.Extractor
+		want time.Time
 	}{
-		{"a maximum below the default", 0, 30 * time.Minute, 30 * time.Minute},
-		{"a minimum above the default", 2 * time.Hour, 0, 2 * time.Hour},
+		{"a maximum below the default", cache.Options{MaxTTL: 30 * time.Minute}, said(card.Freshness{}), now.Add(30 * time.Minute)},
+		{"no maximum", cache.Options{MaxTTL: -1}, said(card.Freshness{MaxAge: 1000 * time.Hour, Known: true}), now.Add(1000 * time.Hour)},
+		{"no preview whose origin says nothing", cache.Options{TTL: -1}, said(card.Freshness{}), time.Time{}},
+		{"no failure", cache.Options{FailureTTL: -1}, released(&card.Error{Code: card.CodeTimeout}), time.Time{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			opts := options
-			opts.MinTTL, opts.MaxTTL = tt.min, tt.max
-			previews := cache.New(said(card.Freshness{}), memory(), opts)
+			tt.opts.Now = options.Now
+			previews := cache.New(tt.next, memory(), tt.opts)
 
-			result, err := previews.Extract(context.Background(), card.Request{URL: "https://example.com/post"})
+			result, _ := previews.Extract(context.Background(), card.Request{URL: "https://example.com/post"})
 
-			require.NoError(t, err)
-			assert.Equal(t, now.Add(tt.want), result.Expires)
+			assert.Equal(t, tt.want, result.Expires)
 		})
 	}
 }

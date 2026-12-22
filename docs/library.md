@@ -4,7 +4,6 @@
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/pantafive/embisto"
 	"github.com/pantafive/embisto/cache"
@@ -13,10 +12,7 @@ import (
 
 func preview(ctx context.Context) error {
 	core := embisto.New(embisto.Defaults())
-	previews := cache.New(core, cache.NewMemory(64<<20, nil), cache.Options{
-		TTL:        time.Hour,
-		FailureTTL: time.Minute,
-	})
+	previews := cache.New(core, cache.NewMemory(64<<20, nil), cache.Options{})
 
 	result, err := previews.Extract(ctx, card.Request{URL: "https://github.com"})
 	if err != nil {
@@ -27,6 +23,8 @@ func preview(ctx context.Context) error {
 	return nil
 }
 ```
+
+Empty `cache.Options` keep a preview as long as its page allows, up to 24 hours: an hour when the page says nothing. A failure is kept for a minute. A negative `TTL` or `FailureTTL` keeps none of them, and a negative `MaxTTL` lifts the cap.
 
 The core and every layer around it are a `card.Extractor`: `Extract` gives a `card.Result`, the preview with how long its origin lets it be kept, when the cache that served it lets it go, and the provider that shaped it. When the caller's context ends first, `card.CodeOf` reads the error as `canceled` or `timeout`. `Purge` forgets a URL in every layer it passes through. Layers therefore stack in any order, a cache over a cache included. Instances that share a store, such as `cache.NewRedis`, make one preview between them when it is also passed as `cache.Options.Locker`.
 

@@ -9,7 +9,7 @@ type Observer interface {
 	Coalesced(scope string)
 	// Locked is how a shared lock went: acquired, waited for another's preview, timeout, or error.
 	Locked(outcome string)
-	// TTLChosen is where a kept entry's TTL came from: origin, min, max, default, or failure.
+	// TTLChosen is where a kept entry's TTL came from: origin, max, default, or failure.
 	TTLChosen(source string)
 }
 
@@ -28,7 +28,6 @@ const (
 	LookupStale = "stale"
 
 	TTLOrigin  = "origin"
-	TTLMin     = "min"
 	TTLMax     = "max"
 	TTLDefault = "default"
 	TTLFailure = "failure"

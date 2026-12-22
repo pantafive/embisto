@@ -153,7 +153,7 @@ func sharedStore(loaded settings.Settings, log *slog.Logger, measured *metrics.M
 // instance's memory.
 func layered(core card.Extractor, shared *cache.Redis, loaded settings.Settings, log *slog.Logger, measured *metrics.Metrics) card.Extractor {
 	opts := cache.Options{
-		TTL: loaded.CacheTTL, MinTTL: loaded.CacheMinTTL, MaxTTL: loaded.CacheMaxTTL, FailureTTL: loaded.FailureTTL,
+		TTL: loaded.CacheTTL, MaxTTL: loaded.CacheMaxTTL,
 		LockTTL: lockTTL, Log: log, Observer: measured,
 	}
 	switch {
