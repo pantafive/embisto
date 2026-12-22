@@ -6,6 +6,7 @@ package thumbnails
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -22,8 +23,6 @@ import (
 
 	// The decoders the header check and the decoding use; GIF gives its first frame.
 	_ "image/gif"
-	// The webp decoder, which the standard library lacks.
-	_ "golang.org/x/image/webp"
 )
 
 var (
@@ -62,6 +61,12 @@ const (
 	encoderBytes = 16
 	// blockBytes is what image/jpeg keeps of an 8×8 block of a progressive JPEG between its scans: 64 int32s.
 	blockBytes = 256
+	// What the WebP decoder holds of a pixel at its peak, measured at up to 4.9 for a lossy picture without
+	// transparency, 12.7 for any other still one and 27.4 for an animation: planes and buffers of its own besides the
+	// picture and, for an animation, whole canvases.
+	lossyWebPBytes    = 5
+	webpBytes         = 13
+	animatedWebPBytes = 28
 )
 
 // plan is how a picture is made into its box: the part of the source kept, the size of an intermediate the source is
@@ -133,11 +138,11 @@ func fitted(width, height int, box Box) (int, int) {
 // progressive JPEG's coefficients, the scaling and, for a picture its orientation turns, the turned output. It fails
 // as resize would for a picture it refuses.
 func Cost(source []byte, box Box, maxPixels int) (int64, error) {
-	config, err := header(source, maxPixels)
+	config, kind, err := header(source, maxPixels)
 	if err != nil {
 		return 0, err
 	}
-	decoded := int64(config.Width) * int64(config.Height) * int64(bytesPerPixel(config.ColorModel))
+	decoded := int64(config.Width) * int64(config.Height) * int64(bytesPerPixel(source, kind, config.ColorModel))
 	frame, _ := jpegheader.Read(source)
 	decoded += coefficientBytes(frame)
 	turned := orientation(frame.Orientation)
@@ -170,8 +175,18 @@ func coefficientBytes(frame jpegheader.Header) int64 {
 	return int64(blockBytes) * int64(across) * int64(down) * int64(blocks)
 }
 
-// bytesPerPixel is what the decoder keeps a pixel of the colour model in.
-func bytesPerPixel(model color.Model) int {
+// bytesPerPixel is what the format's decoder holds of a pixel of the colour model.
+func bytesPerPixel(source []byte, kind string, model color.Model) int {
+	if kind == string(WebP) {
+		switch {
+		case model == color.RGBAModel:
+			return animatedWebPBytes
+		case isPlainLossy(source):
+			return lossyWebPBytes
+		default:
+			return webpBytes
+		}
+	}
 	switch model {
 	case color.RGBA64Model, color.NRGBA64Model:
 		return 8
@@ -184,23 +199,43 @@ func bytesPerPixel(model color.Model) int {
 	}
 }
 
-func header(source []byte, maxPixels int) (image.Config, error) {
+// isPlainLossy reports whether a still WebP's picture is lossy and has no transparency, which webp.DecodeConfig does not
+// tell: only the extended header and metadata come before its picture chunk.
+func isPlainLossy(source []byte) bool {
+	const riffHeader, chunkHeader = 12, 8
+	for offset := int64(riffHeader); offset+chunkHeader <= int64(len(source)); {
+		chunk := source[offset : offset+chunkHeader]
+		switch string(chunk[:4]) {
+		case "VP8 ":
+			return true
+		case "VP8X", "ICCP", "EXIF", "XMP ":
+		default:
+			return false // a lossless picture, a lossy one's transparency or a chunk not known
+		}
+		size := int64(binary.LittleEndian.Uint32(chunk[4:]))
+		offset += chunkHeader + size + size%2
+	}
+	return false
+}
+
+func header(source []byte, maxPixels int) (image.Config, string, error) {
 	config, kind, err := image.DecodeConfig(bytes.NewReader(source))
 	if err != nil || !slices.Contains(formats, kind) {
-		return image.Config{}, ErrUnsupported
+		return image.Config{}, "", ErrUnsupported
 	}
 	if config.Width*config.Height > maxPixels {
-		return image.Config{}, fmt.Errorf("%w: %dx%d", ErrTooManyPixels, config.Width, config.Height)
+		return image.Config{}, "", fmt.Errorf("%w: %dx%d", ErrTooManyPixels, config.Width, config.Height)
 	}
-	return config, nil
+	return config, kind, nil
 }
 
 // resize decodes a picture of at most maxPixels, scales it into the box, never up, and encodes it.
 func resize(source []byte, box Box, maxPixels int, format Format) (resized, error) {
-	if _, err := header(source, maxPixels); err != nil {
+	config, kind, err := header(source, maxPixels)
+	if err != nil {
 		return resized{}, err
 	}
-	decoded, _, err := image.Decode(bytes.NewReader(source))
+	decoded, err := decode(source, kind, config.Width*config.Height)
 	if err != nil {
 		return resized{}, fmt.Errorf("%w: %w", ErrUnsupported, err)
 	}
@@ -210,6 +245,16 @@ func resize(source []byte, box Box, maxPixels int, format Format) (resized, erro
 		return encodeWebP(scaled)
 	}
 	return encode(scaled)
+}
+
+// decode keeps the WebP codec on the caller's goroutine, so that a picture's work stays with its own request. A WebP
+// states its frame's size apart from the header's, so one whose frame has more pixels than the header said is refused.
+func decode(source []byte, kind string, pixels int) (image.Image, error) {
+	if kind == string(WebP) {
+		return webp.Decode(bytes.NewReader(source), webp.Options{Threads: 1, FrameSizeLimit: pixels}) //nolint:wrapcheck // resize wraps it
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(source))
+	return decoded, err //nolint:wrapcheck // resize wraps it
 }
 
 // Scaled is the size a picture shown at the given size takes in the box: never larger than the picture itself,
@@ -276,7 +321,8 @@ func encode(picture image.Image) (resized, error) {
 
 func encodeWebP(picture image.Image) (resized, error) {
 	var out bytes.Buffer
-	if err := webp.Encode(&out, picture, webp.EncodeOptions{Quality: webpQuality, Method: webp.DefaultMethod}); err != nil {
+	// One thread, as in decode.
+	if err := webp.Encode(&out, picture, webp.EncodeOptions{Quality: webpQuality, Method: webp.DefaultMethod, Threads: 1}); err != nil {
 		return resized{}, fmt.Errorf("encoding WebP: %w", err)
 	}
 	return resized{Body: out.Bytes(), ContentType: "image/webp", Width: picture.Bounds().Dx(), Height: picture.Bounds().Dy()}, nil
