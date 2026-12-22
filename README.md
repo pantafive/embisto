@@ -43,13 +43,17 @@ go get github.com/pantafive/embisto
 ```
 
 ```go
-core := embisto.New(embisto.Defaults())
+func preview(ctx context.Context) error {
+	core := embisto.New(embisto.Defaults())
 
-result, err := core.Extract(ctx, card.Request{URL: "https://go.dev/blog/"})
-if err != nil {
-	log.Fatal(card.CodeOf(err)) // invalid_url, blocked_url, fetch_failed, timeout, not_found, …
+	result, err := core.Extract(ctx, card.Request{URL: "https://go.dev/blog/"})
+	if err != nil {
+		// invalid_url, blocked_url, fetch_failed, timeout, not_found, …
+		return fmt.Errorf("no preview, %s: %w", card.CodeOf(err), err)
+	}
+	fmt.Println(result.Preview.Title)
+	return nil
 }
-fmt.Println(result.Preview.Title)
 ```
 
 ## Features

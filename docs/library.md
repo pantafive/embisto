@@ -21,7 +21,7 @@ func preview(ctx context.Context) error {
 	result, err := previews.Extract(ctx, card.Request{URL: "https://github.com"})
 	if err != nil {
 		code := card.CodeOf(err) // invalid_url, blocked_url, fetch_failed, timeout, too_large, not_found
-		return fmt.Errorf("no preview: %s", code)
+		return fmt.Errorf("no preview, %s: %w", code, err)
 	}
 	fmt.Println(result.Preview.Title, "is cached until", result.Expires)
 	return nil
