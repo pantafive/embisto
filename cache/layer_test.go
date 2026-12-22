@@ -184,6 +184,28 @@ func TestLayerGivesEveryCallerOfASharedFailureAnErrorOfItsOwn(t *testing.T) {
 	})
 }
 
+// holding is a store that has the same entry under every key.
+type holding struct {
+	*cache.Memory
+
+	entry string
+}
+
+func (h holding) Get(context.Context, string) ([]byte, bool, error) {
+	return []byte(h.entry), true, nil
+}
+
+// TestLayerReadsAFailureKeptByAnOlderVersion: instances of 0.3 and of this version may share a store.
+func TestLayerReadsAFailureKeptByAnOlderVersion(t *testing.T) {
+	store := holding{memory(), `{"freshness":{"max_age":0,"known":false},"made":"2026-10-13T12:00:00Z","code":"not_found","status":410,"expires_at":"2026-10-13T12:01:00Z"}`}
+
+	_, err := cache.New(released(nil), store, options).Extract(t.Context(), card.Request{URL: "https://example.com"})
+
+	var failed *card.Error
+	require.ErrorAs(t, err, &failed)
+	assert.Equal(t, []any{card.CodeNotFound, http.StatusGone, http.StatusGone}, []any{failed.Code, failed.PageStatus, failed.HTTPStatus()})
+}
+
 func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {
 	tests := []struct {
 		name      string

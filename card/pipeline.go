@@ -20,7 +20,9 @@ type Options struct {
 	// MaxWidth and MaxHeight bound the embed a provider offers; zero leaves it to the provider.
 	MaxWidth  int `json:"max_width,omitempty"`
 	MaxHeight int `json:"max_height,omitempty"`
-	// Language is the BCP 47 tag of the language the page is asked in; empty leaves it to the server.
+	// Language is the language the page is asked in, as one BCP 47 tag such as de or pt-BR; empty leaves it to the
+	// server, and a malformed one is invalid_request. Of a whole Accept-Language header, pass the first tag that
+	// ParseAcceptLanguage of golang.org/x/text/language gives.
 	Language string `json:"language,omitempty"`
 }
 

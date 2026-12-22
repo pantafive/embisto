@@ -30,7 +30,8 @@ type Picture struct {
 }
 
 // Processor makes the picture a verified URL asks for. The built-in one resizes in the process; an adapter may hand
-// the work to an image service such as imgproxy.
+// the work to an image service such as imgproxy. It refuses with a *card.Error and its code: /i/ answers any other
+// error, unless it is the context's, as fetch_failed.
 type Processor interface {
 	Process(ctx context.Context, source *url.URL, box Box, format Format) (Picture, error)
 }

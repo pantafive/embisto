@@ -49,6 +49,8 @@ func TestReadTakesAWholeRequest(t *testing.T) {
 		{"an unknown language", card.Options{Language: "zz"}, "", ""},
 		{"an unknown language and region", card.Options{Language: "xx-YY"}, "", ""},
 		{"a malformed language", card.Options{Language: "not a language"}, "", "language is not a well-formed BCP 47 tag"},
+		{"a whole Accept-Language header", card.Options{Language: "de-DE,de;q=0.9"}, "", "language is not a well-formed BCP 47 tag"},
+		{"a locale with its encoding", card.Options{Language: "en_US.UTF-8"}, "", "language is not a well-formed BCP 47 tag"},
 		{"a malformed language after an unknown one", card.Options{Language: "zz-!"}, "", "language is not a well-formed BCP 47 tag"},
 	}
 	for _, tt := range tests {
