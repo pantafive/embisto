@@ -99,7 +99,7 @@ A failed request returns a non-2xx status with an [RFC 9457](https://www.rfc-edi
 | `blocked_url` | 403 | The URL resolves to a loopback, private, link-local or otherwise non-public address. |
 | `fetch_failed` | 424 | The page could not be fetched: the connection was refused, the status was an error, or there were too many redirects. |
 | `timeout` | 424 | The page did not answer in time. |
-| `too_large` | 424 | The page is larger than the body limit. |
+| `too_large` | 424 | The URL serves a text other than HTML, such as JSON or XML, larger than the body limit. A larger HTML page gets its card from its beginning. |
 | `not_found` | 404 or 410 | The item does not exist or was removed: the page answered 404 or 410, or a provider says the video or post is gone. |
 | `unknown_format` | 400 | The server has no such `format`. |
 | `busy` | 503 | The server is making as many previews as `EMBISTO_MAX_CONCURRENT_PREVIEWS` allows; `Retry-After` says when to ask again. |

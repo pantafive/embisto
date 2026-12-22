@@ -13,6 +13,11 @@ import (
 	"github.com/pantafive/embisto/card"
 )
 
+// IsHTML says whether a media type is a page's.
+func IsHTML(mediaType string) bool {
+	return mediaType == "text/html" || mediaType == "application/xhtml+xml"
+}
+
 // Parse reads the metadata of a fetched page. Tags are read from the whole document, since some sites put them in the
 // body; the title only from the head, since an <svg> in the body has its own.
 func Parse(resp card.Response) card.Page {
