@@ -2,7 +2,7 @@
 
 embisto fetches URLs that other people choose, so the fetcher guards the network it runs in:
 
-- **Address checks.** Connections to loopback, private, link-local (cloud metadata), CGNAT, multicast and reserved addresses are refused. The check runs on the resolved IP at connect time, for every redirect hop, so neither a redirect nor DNS rebinding gets past it. To preview an intranet anyway, list its networks in `Options.AllowedNetworks`.
+- **Address checks.** Connections to loopback, private, link-local (cloud metadata), CGNAT, multicast and reserved addresses are refused, and so is `168.63.129.16`, where Azure serves its platform to every host. The check runs on the resolved IP at connect time, for every redirect hop, so neither a redirect nor DNS rebinding gets past it. To preview an intranet anyway, list its networks in `Options.AllowedNetworks`.
 - **Request limits.**
   - Only http and https are fetched.
   - Redirects are capped.
