@@ -7,12 +7,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unicode"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/pantafive/embisto"
+	"github.com/pantafive/embisto/cache"
 	"github.com/pantafive/embisto/card"
 	"github.com/pantafive/embisto/render"
 )
@@ -113,6 +116,46 @@ func TestASizeNoPictureHasIsUnknown(t *testing.T) {
 			file := slices.IndexFunc(got.Links, func(link card.Link) bool { return link.Type == "application/pdf" })
 			require.GreaterOrEqual(t, file, 0)
 			assert.Equal(t, media, got.Links[file].Media)
+		})
+	}
+}
+
+// stalled serves nothing until the request's context ends.
+type stalled struct{}
+
+func (stalled) Fetch(ctx context.Context, _ *url.URL, _ string) (card.Response, error) {
+	<-ctx.Done()
+	return card.Response{}, ctx.Err()
+}
+
+func (stalled) Peek(ctx context.Context, _ *url.URL, _ int64) (card.Response, error) {
+	return card.Response{}, ctx.Err()
+}
+
+// TestACallersExpiredDeadlineIsATimeout: a library caller whose own deadline ran out read it as fetch_failed.
+func TestACallersExpiredDeadlineIsATimeout(t *testing.T) {
+	opts := embisto.Defaults()
+	opts.Fetcher, opts.HomePages = stalled{}, nil
+	core := embisto.New(opts)
+	tests := []struct {
+		name     string
+		previews card.Extractor
+	}{
+		{"from the core", core},
+		{"through the cache", cache.New(core, cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+
+				_, err := tt.previews.Extract(ctx, card.Request{URL: "https://example.com/post"})
+
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				assert.Equal(t, card.CodeTimeout, card.CodeOf(err))
+				time.Sleep(opts.Timeout) // the cache's request outlives its caller's; the bubble waits for it
+			})
 		})
 	}
 }

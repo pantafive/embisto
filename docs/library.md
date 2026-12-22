@@ -28,7 +28,7 @@ func preview(ctx context.Context) error {
 }
 ```
 
-The core and every layer around it are a `card.Extractor`: `Extract` gives a `card.Result`, the preview with how long its origin lets it be kept, when the cache that served it lets it go, and the provider that shaped it; `Purge` forgets a URL in every layer it passes through. Layers therefore stack in any order, a cache over a cache included. Instances that share a store, such as `cache.NewRedis`, make one preview between them when it is also passed as `cache.Options.Locker`.
+The core and every layer around it are a `card.Extractor`: `Extract` gives a `card.Result`, the preview with how long its origin lets it be kept, when the cache that served it lets it go, and the provider that shaped it. When the caller's context ends first, `card.CodeOf` reads the error as `canceled` or `timeout`. `Purge` forgets a URL in every layer it passes through. Layers therefore stack in any order, a cache over a cache included. Instances that share a store, such as `cache.NewRedis`, make one preview between them when it is also passed as `cache.Options.Locker`.
 
 `Options.HomePages` is where the core remembers what each site's home page says, so that a description a site puts on every page is not taken for one page's own; it reads home pages within the preview's deadline. `Defaults()` keeps them in memory; a shared store shares them between instances, and purging a URL forgets its site.
 
