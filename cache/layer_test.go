@@ -106,6 +106,20 @@ func TestLayerServesARepeatedFailureWithItsExpiry(t *testing.T) {
 		[]any{card.CodeOf(err), err.Error(), result.Expires, next.calls.Load()})
 }
 
+// A page that answered 410 stays a 410 from the store too; its code alone would make it a 404.
+func TestLayerKeepsWhatThePageAnswered(t *testing.T) {
+	previews := cache.New(released(&card.Error{Code: card.CodeNotFound, PageStatus: http.StatusGone}), memory(), options)
+	req := card.Request{URL: "https://example.com"}
+	var made, kept *card.Error
+
+	_, err := previews.Extract(context.Background(), req)
+	require.ErrorAs(t, err, &made)
+	_, err = previews.Extract(context.Background(), req)
+	require.ErrorAs(t, err, &kept)
+
+	assert.Equal(t, []int{http.StatusGone, http.StatusGone}, []int{made.HTTPStatus(), kept.HTTPStatus()})
+}
+
 // The caller whose request failed once got the failure without its cause, so a log said fetch_failed and not why. The
 // store still keeps no cause: it can name addresses.
 func TestLayerTellsTheCauseOfAFailureOnlyToTheCallerThatMetIt(t *testing.T) {
