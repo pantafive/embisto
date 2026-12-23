@@ -3,7 +3,6 @@ package pipeline
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -16,9 +15,8 @@ import (
 
 // Outcomes of a fetch besides the card codes.
 const (
-	OutcomeOK       = "ok"
-	OutcomeCanceled = "canceled"
-	stagePage       = "page"
+	OutcomeOK = "ok"
+	stagePage = "page"
 )
 
 // observedFetcher tells the observer about every request a stage makes through it.
@@ -91,14 +89,10 @@ func summary(facts card.Facts) string {
 }
 
 func outcomeOf(err error) string {
-	switch {
-	case err == nil:
+	if err == nil {
 		return OutcomeOK
-	case errors.Is(err, context.Canceled):
-		return OutcomeCanceled
-	default:
-		return string(card.CodeOf(err))
 	}
+	return string(card.CodeOf(err))
 }
 
 // stageOf is a module's name, for one that has it.

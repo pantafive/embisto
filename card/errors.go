@@ -1,6 +1,7 @@
 package card
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -35,7 +36,7 @@ const (
 	CodeUnsupportedImage Code = "unsupported_image"
 	CodeImageTooLarge    Code = "image_too_large"
 	CodeBusy             Code = "busy"
-	// CodeCanceled is a request its client gave up on.
+	// CodeCanceled is a request its caller gave up on: a client that left, or a canceled context.
 	CodeCanceled Code = "canceled"
 	// CodeInternal is a failure of embisto itself, such as a module that panicked.
 	CodeInternal Code = "internal"
@@ -137,7 +138,8 @@ func (e *Error) LogValue() slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
-// CodeOf is the code of an *Error anywhere in the chain; CodeFetchFailed for any other error, and none for no error.
+// CodeOf is the code of an *Error anywhere in the chain; without one, CodeCanceled for a canceled context, CodeTimeout
+// for an expired deadline and CodeFetchFailed for any other error. No error has none.
 func CodeOf(err error) Code {
 	if err == nil {
 		return ""
@@ -145,5 +147,12 @@ func CodeOf(err error) Code {
 	if coded, ok := errors.AsType[*Error](err); ok {
 		return coded.Code
 	}
-	return CodeFetchFailed
+	switch {
+	case errors.Is(err, context.Canceled):
+		return CodeCanceled
+	case errors.Is(err, context.DeadlineExceeded):
+		return CodeTimeout
+	default:
+		return CodeFetchFailed
+	}
 }

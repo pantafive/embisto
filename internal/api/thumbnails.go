@@ -158,11 +158,8 @@ func imageRefusalOf(err error) *card.Error {
 			return &card.Error{Code: known.code, Err: err}
 		}
 	}
-	if errors.Is(err, context.Canceled) {
-		return &card.Error{Code: card.CodeCanceled, Err: err}
-	}
 	if failed, ok := errors.AsType[*card.Error](err); ok {
 		return failed
 	}
-	return &card.Error{Code: card.CodeFetchFailed, Err: err}
+	return &card.Error{Code: card.CodeOf(err), Err: err}
 }

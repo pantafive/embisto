@@ -126,8 +126,8 @@ func (p *Pipeline) Extract(ctx context.Context, req card.Request) (result card.R
 	preview, provider, err := p.make(ctx, r, card.Input{URL: parsed, Options: req.Options})
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
-		// The caller gave up, which is why any stage failed; that is no timeout.
-		err = ctx.Err()
+		// The caller gave up, which is why any stage failed; that is no timeout, and says nothing about the card.
+		return card.Result{}, ctx.Err() //nolint:wrapcheck // the caller's own cancellation
 	case err == nil && ctx.Err() != nil:
 		// A card finished past the deadline is no answer: the caller has stopped waiting for it.
 		err = &card.Error{Code: card.CodeTimeout, Err: ctx.Err()}

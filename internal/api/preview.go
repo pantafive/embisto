@@ -183,23 +183,19 @@ func (deps Deps) refusedAs(renderer card.Renderer, failed *card.Error, expires t
 
 // failed logs a preview that failed and gives its card error; an error without a code fails the request.
 func (deps Deps) failed(ctx context.Context, target string, err error) (*card.Error, error) {
-	if errors.Is(err, context.Canceled) {
-		// The client left: no failure of embisto's, and nobody reads the answer.
+	failed, isCoded := errors.AsType[*card.Error](err)
+	if code := card.CodeOf(err); code == card.CodeCanceled || !isCoded && code == card.CodeTimeout {
+		// The client left, or its deadline ran out: no failure of embisto's, and nobody reads the answer.
 		deps.Log.DebugContext(ctx, "the client gave up on the preview", slog.String("url", target))
-		return &card.Error{Code: card.CodeCanceled, Err: err}, nil
+		return &card.Error{Code: code, Err: err}, nil
 	}
-	var failed *card.Error
 	if errors.Is(err, errBusy) {
 		deps.Log.WarnContext(ctx, "no preview: as many as the limit are being made", slog.String("url", target))
 		return &card.Error{Code: card.CodeBusy, Detail: busyDetail, Err: err}, nil
 	}
-	if !errors.As(err, &failed) {
+	if !isCoded {
 		// Not a refusal the contract names, such as a module that panicked: its text is for the log, not the client.
-		level := slog.LevelError
-		if errors.Is(err, context.DeadlineExceeded) {
-			level = slog.LevelDebug // the client left
-		}
-		deps.Log.Log(ctx, level, "the preview failed", slog.String("url", target), slog.Any("error", err))
+		deps.Log.ErrorContext(ctx, "the preview failed", slog.String("url", target), slog.Any("error", err))
 		return nil, refusal(card.CodeInternal)
 	}
 	deps.Log.InfoContext(ctx, "no preview", slog.String("url", target), slog.String("code", string(failed.Code)), slog.Any("error", err))
