@@ -89,7 +89,10 @@ type entry struct {
 	Status    int            `json:"status,omitempty"`
 	Detail    string         `json:"detail,omitempty"`
 	ExpiresAt time.Time      `json:"expires_at"`
-	// err is a failure not kept, such as a caller that gave up.
+	// cause is what a failure with a code wraps, for the callers waiting on this request. The store never keeps it: it
+	// can name addresses.
+	cause error
+	// err is a failure without a code, such as a caller that gave up; it is not kept.
 	err error
 }
 
@@ -108,7 +111,7 @@ func (l *Layer) Extract(ctx context.Context, req card.Request) (card.Result, err
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				l.opts.Log.ErrorContext(ctx, "a layer panicked; the preview fails", slog.Any("panic", recovered), slog.String("stack", string(debug.Stack())))
-				filled = entry{err: &card.Error{Code: card.CodeInternal, Err: fmt.Errorf("panic: %v", recovered)}} //nolint:err113 // the panic's own value
+				filled = entry{Code: card.CodeInternal, cause: fmt.Errorf("panic: %v", recovered)} //nolint:err113 // the panic's own value
 			}
 		}()
 		// One caller giving up must not fail the others waiting on the same preview; the core has its own timeout.
@@ -122,6 +125,9 @@ func (l *Layer) Extract(ctx context.Context, req card.Request) (card.Result, err
 			l.opts.Observer.Coalesced(CoalescedLocal)
 		}
 		found, _ := result.Val.(entry) // the call returns an entry
+		if result.Shared {
+			found.Preview = l.copied(ctx, found.Preview)
+		}
 		return l.result(found)
 	}
 }
@@ -146,6 +152,20 @@ func (l *Layer) Purge(ctx context.Context, req card.Request) (int, error) {
 		return 0, fmt.Errorf("purging: %w", err)
 	}
 	return inside + dropped, nil
+}
+
+// copied is the preview as a cache hit would read it, sharing no list with the one another caller holds.
+func (l *Layer) copied(ctx context.Context, shared *card.Preview) *card.Preview {
+	var own *card.Preview
+	raw, err := json.Marshal(shared)
+	if err == nil {
+		err = json.Unmarshal(raw, &own)
+	}
+	if err != nil {
+		l.opts.Log.ErrorContext(ctx, "a preview could not be copied; its callers share it", slog.Any("error", err))
+		return shared
+	}
+	return own
 }
 
 // fill makes the preview, or, when another instance is making it, waits for that one: polling the store, taking the
@@ -203,7 +223,7 @@ func (l *Layer) make(ctx context.Context, key cacheKey, req card.Request) entry 
 		if !ok {
 			return entry{err: err}
 		}
-		kept = entry{Code: failed.Code, Status: failed.Status, Detail: failed.Detail, Made: l.opts.Now()}
+		kept = entry{Code: failed.Code, Status: failed.Status, Detail: failed.Detail, Made: l.opts.Now(), cause: failed.Err}
 		ttl, source = l.opts.FailureTTL, TTLFailure
 	}
 	// A layer inside that keeps the preview less long bounds this one: an outer cache never outlives an inner one.
@@ -281,7 +301,7 @@ func (l *Layer) result(found entry) (card.Result, error) {
 	case found.err != nil:
 		return card.Result{}, found.err
 	case found.Preview == nil:
-		return served, &card.Error{Code: found.Code, Status: found.Status, Detail: found.Detail}
+		return served, &card.Error{Code: found.Code, Status: found.Status, Detail: found.Detail, Err: found.cause}
 	}
 	served.Preview, served.Provider, served.Freshness = *found.Preview, found.Provider, found.Freshness
 	if served.Freshness.Known {
