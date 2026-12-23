@@ -1,6 +1,6 @@
 # Upgrading
 
-What to change in a client, in a server's settings and in Go code when you move to a new minor version of embisto.
+What to change in a client, in a server's settings and alerts, and in Go code when you move to a new minor version of embisto.
 
 ## From 0.3 to 0.4
 
@@ -26,10 +26,10 @@ GET /v1/preview?url=https://example.com/post      the page answers 503
 | The page is too slow, `timeout` | 504 | 424 |
 | JSON or XML over 5 MiB, `too_large` | 502 | 424 |
 | HTML over 5 MiB | `too_large`, 502 | 200 with a card |
-| A preview beyond `EMBISTO_MAX_CONCURRENT_PREVIEWS` | 503 `busy` at once | a card, or 503 `busy` after two seconds |
+| A preview beyond `EMBISTO_MAX_CONCURRENT_PREVIEWS` | 503 `busy` at once | a card, or 503 `busy` after two seconds; at once when four already wait per slot |
 | `lang=en-a`, malformed | 200 | 400 `invalid_request` |
 
-`/i/` changes the same way. `/iframely` and `/oembed` keep the statuses of a failed page.
+`/i/` answers `fetch_failed` and `timeout` with 424 too. `/iframely` and `/oembed` keep the statuses of a failed page.
 
 In a client, decide by `code`, which **works on 0.3 too**:
 
@@ -38,14 +38,14 @@ In a client, decide by `code`, which **works on 0.3 too**:
 if (response.status === 502 || response.status === 504) showPlainLink();
 
 // after
-const { code } = await response.json();
-if (["fetch_failed", "timeout", "too_large"].includes(code)) showPlainLink();
+const preview = await response.json();
+if (["fetch_failed", "timeout", "too_large"].includes(preview.code)) showPlainLink();
 ```
 
 - An HTTP library that repeats 502 and 504 by itself no longer repeats these. Ask again for `fetch_failed` and `timeout`, once `Cache-Control` has run out.
 - Give a preview more than 7 seconds: up to two for a slot and five to make it.
 
-### Server settings
+### Server settings and metrics
 
 ```sh
 # 0.3
@@ -57,7 +57,8 @@ EMBISTO_CACHE_TTL=2h
 
 - An `EMBISTO_CACHE_MIN_TTL` of an hour or less did nothing. Remove it: renamed, it would shorten the hour that a page saying nothing about caching is kept.
 - For no cap, `EMBISTO_CACHE_MAX_TTL=0` is enough; 0.3 also needed `EMBISTO_CACHE_MIN_TTL=0`.
-- On dashboards and in alerts, `embisto_cache_ttl_source_total{source="min"}` is now `source="default"`.
+- In `embisto_http_requests_total`, a page that fails on `/v1/preview` or `/i/` counts as `status="424"` instead of `"502"` and `"504"`. An alert on 502 and 504 no longer sees it, not even when every page fails because the server has lost its network. Alert on `status=~"424|502|504"`, which **works on 0.3 too**.
+- `embisto_cache_ttl_source_total{source="min"}` is now `source="default"`.
 
 ### Go library: what no longer builds
 
@@ -138,12 +139,14 @@ options := card.Options{Language: "de-DE,de;q=0.9"}
 
 // after; works on 0.3 too
 var options card.Options
-if tags, _, err := language.ParseAcceptLanguage(header); err == nil && len(tags) > 0 { // golang.org/x/text/language
+tags, _, err := language.ParseAcceptLanguage(header) // golang.org/x/text/language
+// "*", which fetch in Node sends by itself, parses as "mul"
+if err == nil && len(tags) > 0 && tags[0].String() != "mul" {
 	options.Language = tags[0].String()
 }
 ```
 
-Of a locale such as `en_US.UTF-8`, pass the part before the dot, and nothing for `C` or `POSIX`. A negative `MaxWidth` or `MaxHeight` is refused too: pass zero for none.
+Of a locale such as `en_US.UTF-8` or `de_DE@euro`, pass the part before the dot or the `@`, and nothing for `C` or `POSIX`. A negative `MaxWidth` or `MaxHeight` is refused too: pass zero for none.
 
 A refused thumbnail:
 
@@ -159,6 +162,7 @@ if errors.Is(err, thumbnails.ErrBusy) {
 
 | 0.3 | 0.4 |
 |---|---|
+| HTML over `embisto.Options.MaxBodySize` failed with `too_large` | `Extract` makes a card from its beginning. `Fetch` of `embisto.NewFetcher` returns that beginning without an error: check `Response.Truncated` |
 | `FailureTTL` over `MaxTTL` kept a failure for `FailureTTL` | `MaxTTL` caps it |
 | A store in Redis without `Options.Locker` made a preview per instance | The layer takes the store's lock, and waits up to a minute when the instance that holds it dies; `LockTTL` sets how long |
 | A store of your own that wraps a shared one | Give it a `Lock` that calls the shared store's, else each instance makes its own preview |

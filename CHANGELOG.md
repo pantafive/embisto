@@ -13,7 +13,8 @@ The [upgrade guide](https://github.com/pantafive/embisto/blob/v0.4.0/docs/upgrad
 - **Breaking:** `card.CodeOf` gives `canceled` for a canceled context and `timeout` for an expired deadline, instead of `fetch_failed`, when the error carries no code of its own.
 - **Breaking:** `card.Error.Status` is now `card.Error.PageStatus`: what the page answered, zero when it did not.
 - **Breaking:** `Extract` and `Purge` of the library refuse a negative size or a malformed language as `invalid_request`, as the server does; both were ignored. The server now also refuses a malformed tag its own pattern lets through, such as `en-a`.
-- **Breaking:** what `thumbnails.Signer.Verify` and `thumbnails.Resizer.Process` refuse is a `*card.Error` with its code. `errors.Is` with `thumbnails.ErrBusy` and the others works as before, `==` does not.
+- **Breaking:** what `thumbnails.Signer.Verify`, `thumbnails.Resizer.Process` and `thumbnails.Cost` refuse is a `*card.Error` with its code. `errors.Is` with `thumbnails.ErrBusy` and the others works as before, `==` does not.
+- **Breaking:** `Fetch` of `embisto.NewFetcher` returns the beginning of an HTML page over `Options.MaxBodySize` instead of failing with `too_large`; the new `card.Response.Truncated` says that a page was cut.
 - **Breaking:** an empty `cache.Options` keeps previews as the server does: an hour when the page says nothing, 24 hours at most, and a failure for a minute.
 - **Breaking:** the shared store in Redis moves from `cache` to the new package `cache/redisstore`. A program that does not use it no longer links the Redis client: the smallest one goes from 11.1 to 8.6 MB.
 - **Breaking:** the cache layer takes the shared lock from its store, when the store implements `cache.Locker`.
