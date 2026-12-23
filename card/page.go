@@ -13,6 +13,8 @@ type Response struct {
 	URL       *url.URL
 	MediaType string
 	Body      []byte
+	// Truncated says that Fetch gave only the beginning of an HTML page over its size limit.
+	Truncated bool
 	// Freshness is how long the origin lets the response be kept.
 	Freshness Freshness
 }
