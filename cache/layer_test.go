@@ -439,6 +439,7 @@ func TestLayerKeepsByTheOptionsGiven(t *testing.T) {
 		{"no maximum", cache.Options{MaxTTL: -1}, said(card.Freshness{MaxAge: 1000 * time.Hour, Known: true}), now.Add(1000 * time.Hour)},
 		{"no preview whose origin says nothing", cache.Options{TTL: -1}, said(card.Freshness{}), time.Time{}},
 		{"a failure over the maximum", cache.Options{MaxTTL: 10 * time.Second}, released(&card.Error{Code: card.CodeTimeout}), now.Add(10 * time.Second)},
+		{"a failure without a maximum", cache.Options{MaxTTL: -1}, released(&card.Error{Code: card.CodeTimeout}), now.Add(time.Minute)},
 		{"no failure", cache.Options{FailureTTL: -1}, released(&card.Error{Code: card.CodeTimeout}), time.Time{}},
 	}
 	for _, tt := range tests {
