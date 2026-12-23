@@ -64,6 +64,19 @@ func TestAFreedSlotGoesToThePreviewAskedForLast(t *testing.T) {
 	})
 }
 
+func TestASlotGivenToAWaitingPreviewIsNotAlsoFree(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const took = 900 * time.Millisecond
+		previews := api.Limited(taking(took), 1)
+		first, second := asking(t.Context(), previews), asking(t.Context(), previews)
+		<-first
+
+		third := asking(t.Context(), previews)
+
+		assert.Equal(t, []answer{{nil, 2 * took}, {nil, 2 * took}}, []answer{<-second, <-third})
+	})
+}
+
 func TestAPreviewIsBusyWhenNoSlotFreesInTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		previews := api.Limited(taking(time.Minute), 1)
