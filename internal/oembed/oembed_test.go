@@ -2,6 +2,7 @@ package oembed_test
 
 import (
 	"context"
+	"math"
 	"net/url"
 	"testing"
 
@@ -16,6 +17,8 @@ import (
 type answering struct {
 	final     string
 	mediaType string
+	// body replaces the default answer.
+	body string
 }
 
 func (a answering) Fetch(_ context.Context, target *url.URL, _ string) (card.Response, error) {
@@ -25,6 +28,9 @@ func (a answering) Fetch(_ context.Context, target *url.URL, _ string) (card.Res
 		if final, err = url.Parse(a.final); err != nil {
 			return card.Response{}, err
 		}
+	}
+	if a.body != "" {
+		return card.Response{URL: final, MediaType: a.mediaType, Body: []byte(a.body)}, nil
 	}
 	body := `{"type":"rich","title":"A post","html":"<script src=\"https://cdn.example/widget.js\"></script>","width":500,"height":300}`
 	return card.Response{URL: final, MediaType: a.mediaType, Body: []byte(body)}, nil
@@ -68,6 +74,34 @@ func TestEmbedHTMLIsKeptOnlyFromATrustedEndpoint(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, []any{"A post", tt.isKept}, []any{facts.Title, facts.Embed.HTML != ""})
+		})
+	}
+}
+
+// TestASizeNoIntHoldsIsTheSameOnEveryPlatform: such a size became the smallest int on amd64 and the largest on arm64.
+func TestASizeNoIntHoldsIsTheSameOnEveryPlatform(t *testing.T) {
+	tests := []struct {
+		width string
+		want  int
+	}{
+		{"640", 640},
+		{`"640"`, 640},
+		{"1e19", math.MaxInt32},
+		{"1e300", math.MaxInt32},
+		{`"Inf"`, math.MaxInt32},
+		{`"NaN"`, 0},
+		{"-1e300", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.width, func(t *testing.T) {
+			endpoint, err := url.Parse("https://example.com/oembed")
+			require.NoError(t, err)
+			body := `{"type":"photo","url":"/a.png","height":480,"width":` + tt.width + `}`
+
+			facts, err := oembed.Get(context.Background(), answering{mediaType: "application/json", body: body}, endpoint)
+
+			require.NoError(t, err)
+			assert.Equal(t, []card.Image{{URL: "https://example.com/a.png", Width: tt.want, Height: 480}}, facts.Images)
 		})
 	}
 }

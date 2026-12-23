@@ -130,6 +130,20 @@ func TestSourceKeepsNoMoreOfAHomePageThanOfAnyPage(t *testing.T) {
 	assert.LessOrEqual(t, utf8.RuneCountInString(facts.Boilerplate.Texts[0]), 4096)
 }
 
+// TestSourceSkipsAPictureAddressNoCardWouldKeep: a home page's picture addresses were remembered whatever their length.
+func TestSourceSkipsAPictureAddressNoCardWouldKeep(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<meta property="og:image" content="/`+strings.Repeat("a", 4096)+`"><meta name="twitter:image" content="/logo.png">`)
+	}))
+	t.Cleanup(server.Close)
+
+	facts, err := source().Read(context.Background(), input(t, server.URL+"/post"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{server.URL + "/logo.png"}, facts.Boilerplate.Images)
+}
+
 func TestRestrictedHomePagesAreNotRemembered(t *testing.T) {
 	for _, directive := range []string{"no-store", "private", "no-cache", "max-age=0"} {
 		t.Run(directive, func(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -207,9 +208,10 @@ func (d *dimension) UnmarshalJSON(raw []byte) error {
 		number = json.Number(text)
 	}
 	value, err := number.Float64()
-	if err != nil || value < 0 {
+	if err != nil || value < 0 || math.IsNaN(value) {
 		return nil //nolint:nilerr // an unreadable size stays unknown rather than failing the whole answer
 	}
-	*d = dimension(value)
+	// What an int does not hold converts differently on each platform.
+	*d = dimension(min(value, math.MaxInt32))
 	return nil
 }

@@ -6,10 +6,12 @@ import (
 )
 
 // nonPublic are the ranges the standard library's predicates miss: shared, reserved, documentation and benchmark
-// networks, and the IPv6 prefixes that embed an IPv4 address a router would translate to a private one.
+// networks, the IPv6 prefixes that embed an IPv4 address a router would translate to a private one, and the address
+// Azure serves its platform from inside every virtual network.
 var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("168.63.129.16/32"),
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("192.0.2.0/24"),
 	netip.MustParsePrefix("198.18.0.0/15"),

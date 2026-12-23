@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"html"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -208,7 +209,7 @@ func videos(page card.Page, video item) []card.Video {
 func dimension(value any) int {
 	switch v := value.(type) {
 	case float64:
-		return max(0, int(v))
+		return max(0, int(min(v, math.MaxInt32))) // what an int does not hold converts differently on each platform
 	case string:
 		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(v), "px"))
 		if err != nil {

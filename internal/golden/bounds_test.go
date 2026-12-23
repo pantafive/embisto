@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -63,6 +64,57 @@ func TestACallerThatGivesUpGetsItsCancellationNotATimeout(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	_, isCoded := errors.AsType[*card.Error](err)
 	assert.False(t, isCoded)
+}
+
+// stated is a source that gives everything a card can carry a size for, in one size.
+type stated struct {
+	width, height int
+}
+
+func (s stated) Read(context.Context, card.Input) (card.Facts, error) {
+	return card.Facts{
+		Source: "stated",
+		Icons:  []card.Image{{URL: "https://example.com/icon.png", Width: s.width, Height: s.height}},
+		Images: []card.Image{{URL: "https://example.com/image.png", Width: s.width, Height: s.height}},
+		Videos: []card.Video{{URL: "https://example.com/video.mp4", Type: "video/mp4", Width: s.width, Height: s.height}},
+		Embed:  card.Embed{HTML: "<b>embed</b>", Width: s.width, Height: s.height},
+		Links:  []card.Link{{Href: "https://example.com/file.pdf", Type: "application/pdf", Media: card.Media{Width: s.width, Height: s.height, AspectRatio: 1}}},
+	}, nil
+}
+
+// TestASizeNoPictureHasIsUnknown: whatever width and height a page stated went into the card.
+func TestASizeNoPictureHasIsUnknown(t *testing.T) {
+	tests := []struct {
+		name          string
+		width, height int
+		isKept        bool
+	}{
+		{"the largest", 65536, 65536, true},
+		{"too wide", 65537, 600, false},
+		{"too high", 600, 65537, false},
+		{"negative", 600, -1, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := embisto.Defaults()
+			opts.Fetcher, opts.HomePages, opts.Sources = hostile{page: []byte(`<title>A post</title>`)}, nil, []card.Source{stated{tt.width, tt.height}}
+			want, media := [2]int{}, card.Media{}
+			if tt.isKept {
+				want, media = [2]int{tt.width, tt.height}, card.Media{Width: tt.width, Height: tt.height, AspectRatio: 1}
+			}
+
+			result, err := embisto.New(opts).Extract(context.Background(), card.Request{URL: "https://example.com/post"})
+
+			require.NoError(t, err)
+			got := result.Preview
+			assert.Equal(t, [][2]int{want, want, want, want}, [][2]int{
+				{got.Icon.Width, got.Icon.Height}, {got.Image.Width, got.Image.Height}, {got.Video.Width, got.Video.Height}, {got.Embed.Width, got.Embed.Height},
+			})
+			file := slices.IndexFunc(got.Links, func(link card.Link) bool { return link.Type == "application/pdf" })
+			require.GreaterOrEqual(t, file, 0)
+			assert.Equal(t, media, got.Links[file].Media)
+		})
+	}
 }
 
 // TestATextCardPrintsNoControlCharacter: a page's or an oEmbed answer's escapes reached format=text, made for

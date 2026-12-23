@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -32,9 +33,7 @@ func freshnessOf(header http.Header) card.Freshness {
 	if !ok {
 		return card.Freshness{}
 	}
-	if age, err := strconv.Atoi(strings.TrimSpace(header.Get("Age"))); err == nil && age > 0 {
-		maxAge -= time.Duration(age) * time.Second
-	}
+	maxAge -= duration(strings.TrimSpace(header.Get("Age")))
 	return card.Freshness{MaxAge: max(0, maxAge), Known: true}
 }
 
@@ -51,14 +50,20 @@ func directivesOf(values []string) map[string]string {
 
 func seconds(directives map[string]string, name string) (time.Duration, bool) {
 	raw, ok := directives[name]
-	if !ok {
-		return 0, false
+	return duration(raw), ok
+}
+
+// maxSeconds stands for any longer time, as RFC 9111, section 1.2.2, has it; a time.Duration holds it.
+const maxSeconds = 1 << 31
+
+// duration reads a number of seconds, at most maxSeconds; zero for a negative or an unreadable one.
+func duration(raw string) time.Duration {
+	// Out of range, n is the nearest int64.
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) || n < 0 {
+		return 0
 	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
-		return 0, true
-	}
-	return time.Duration(n) * time.Second, true
+	return time.Duration(min(n, maxSeconds)) * time.Second
 }
 
 // expires is Expires minus Date; false when either is missing, true and zero when Expires is not a date.

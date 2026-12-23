@@ -96,3 +96,14 @@ func TestEnrichMeasuresEveryPictureFormat(t *testing.T) {
 		Links: []card.Link{{Href: server.URL + "/a.png", Rel: []string{card.RelThumbnail}, Media: card.MediaOf(40, 30)}},
 	}, enriched)
 }
+
+// TestSizeOfAnSVGNoPictureHasIsUnknown: a side no int holds became a different number on each platform.
+func TestSizeOfAnSVGNoPictureHasIsUnknown(t *testing.T) {
+	for _, side := range []string{"65537", "1e19", "1e300", "Inf", "NaN", "-1"} {
+		t.Run(side, func(t *testing.T) {
+			width, height, ok := imagesize.Size([]byte(`<svg width="` + side + `" height="60"></svg>`))
+
+			assert.Equal(t, []any{0, 0, false}, []any{width, height, ok})
+		})
+	}
+}
