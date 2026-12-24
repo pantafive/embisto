@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pantafive/embisto"
+	"github.com/pantafive/embisto/internal/api"
 )
 
 func TestRunStopsOnATemplateThatCannotServe(t *testing.T) {
@@ -80,7 +81,7 @@ func TestSignPrintsAURLOnlyWithThePublicAddress(t *testing.T) {
 func TestServerTimeoutsOutlastTheSlowestAnswer(t *testing.T) {
 	server := newServer(":0", http.NotFoundHandler())
 
-	slowestPreview := lockTTL + embisto.Defaults().Timeout
+	slowestPreview := lockTTL + api.PreviewWait + embisto.Defaults().Timeout
 	slowestPicture := imageWait + imageTimeout
 	slowest := max(slowestPreview, slowestPicture)
 	assert.Equal(t, []bool{true, true, true, true, true, true}, []bool{

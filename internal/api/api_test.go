@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -16,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -171,16 +173,16 @@ func TestServerReportsRequestsByRouteNotByURL(t *testing.T) {
 	assert.Equal(t, recordedRequests{"/v1/preview 200", "unmatched 404"}, observed)
 }
 
-// uncoded fails every preview with an error that carries no code.
-type uncoded struct {
+// failingWith fails every preview with its error.
+type failingWith struct {
 	err error
 }
 
-func (u uncoded) Extract(context.Context, card.Request) (card.Result, error) {
-	return card.Result{}, u.err
+func (f failingWith) Extract(context.Context, card.Request) (card.Result, error) {
+	return card.Result{}, f.err
 }
 
-func (uncoded) Purge(context.Context, card.Request) (int, error) {
+func (failingWith) Purge(context.Context, card.Request) (int, error) {
 	return 0, nil
 }
 
@@ -194,13 +196,13 @@ func TestAnUncodedFailureIsInternalUnlessItsRequestEnded(t *testing.T) {
 		code   string
 	}{
 		{"the client left", context.Canceled, http.StatusServiceUnavailable, "canceled"},
-		{"the deadline ran out", context.DeadlineExceeded, http.StatusGatewayTimeout, "timeout"},
+		{"the deadline ran out", context.DeadlineExceeded, http.StatusFailedDependency, "timeout"},
 		{"unknown", errors.New("a layer's bug"), http.StatusInternalServerError, "internal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var observed recordedRequests
-			server := httptest.NewServer(api.NewServer(api.Deps{Previews: uncoded{tt.err}, Renderers: renderers, Requests: &observed}))
+			server := httptest.NewServer(api.NewServer(api.Deps{Previews: failingWith{tt.err}, Renderers: renderers, Requests: &observed}))
 			t.Cleanup(server.Close)
 
 			resp := get(t, server.URL+"/v1/preview?url="+url.QueryEscape("https://example.com/post"))
@@ -211,6 +213,30 @@ func TestAnUncodedFailureIsInternalUnlessItsRequestEnded(t *testing.T) {
 			require.NoError(t, json.NewDecoder(resp.Body).Decode(&problem))
 			assert.Equal(t, []any{tt.status, tt.code}, []any{resp.StatusCode, problem.Code})
 			assert.Equal(t, recordedRequests{fmt.Sprintf("/v1/preview %d", tt.status)}, observed)
+		})
+	}
+}
+
+// TestOnlyACallersOwnDeadlineIsLoggedAsAClientThatGaveUp: both answer timeout, but a site too slow is worth an
+// operator's look.
+func TestOnlyACallersOwnDeadlineIsLoggedAsAClientThatGaveUp(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"the site was too slow", &card.Error{Code: card.CodeTimeout, Err: context.DeadlineExceeded}, `level=INFO msg="no preview" url=https://example.com/post code=timeout`},
+		{"the caller's deadline ran out", context.DeadlineExceeded, `level=DEBUG msg="the client gave up on the preview" url=https://example.com/post`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logged strings.Builder
+			log := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			handler := api.NewServer(api.Deps{Log: log, Previews: failingWith{tt.err}, Renderers: renderers})
+
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/preview?url="+url.QueryEscape("https://example.com/post"), nil))
+
+			assert.Contains(t, logged.String(), tt.want)
 		})
 	}
 }
@@ -242,6 +268,34 @@ func TestCompatiblePathsFailInIframelysShape(t *testing.T) {
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
 	assert.Equal(t, []any{http.StatusNotFound, iframely.Error{Error: iframely.ErrorBody{Source: "embisto", Code: 404, Message: "the page or the item does not exist, or was removed"}}},
 		[]any{resp.StatusCode, got})
+}
+
+// TestAFailedPageIsAFailedDependencyButKeepsIframelysStatuses: a 5xx is embisto's own failure, so a page's is 424; the
+// compatible paths answer what Iframely's clients expect.
+func TestAFailedPageIsAFailedDependencyButKeepsIframelysStatuses(t *testing.T) {
+	tests := []struct {
+		name       string
+		failed     *card.Error
+		compatible int
+	}{
+		{"unreachable", &card.Error{Code: card.CodeFetchFailed}, http.StatusNotFound},
+		{"an error status", &card.Error{Code: card.CodeFetchFailed, Status: http.StatusServiceUnavailable}, http.StatusServiceUnavailable},
+		{"too slow", &card.Error{Code: card.CodeTimeout}, http.StatusRequestTimeout},
+		{"too large", &card.Error{Code: card.CodeTooLarge}, http.StatusRequestEntityTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(api.NewServer(api.Deps{Previews: failingWith{tt.failed}, Renderers: renderers}))
+			t.Cleanup(server.Close)
+			statuses := map[string]int{}
+
+			for _, path := range []string{"/v1/preview", "/iframely", "/oembed"} {
+				statuses[path] = get(t, server.URL+path+"?url="+url.QueryEscape("https://example.com/post")).StatusCode
+			}
+
+			assert.Equal(t, map[string]int{"/v1/preview": http.StatusFailedDependency, "/iframely": tt.compatible, "/oembed": tt.compatible}, statuses)
+		})
+	}
 }
 
 func TestSpecNamesThePublicURLAsItsServer(t *testing.T) {
@@ -438,53 +492,45 @@ func TestPreviewAnswers500WhenATemplateFailsOnARealCard(t *testing.T) {
 }
 
 func TestPreviewsBeyondTheLimitAreRefusedAsBusyButHitsAreServed(t *testing.T) {
-	arrived, held := make(chan struct{}), make(chan struct{})
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		if r.URL.Path == "/slow" {
-			arrived <- struct{}{}
-			<-held
+	synctest.Test(t, func(t *testing.T) {
+		held := make(chan struct{})
+		stub := extractorFunc(func(_ context.Context, req card.Request) (card.Result, error) {
+			if strings.HasSuffix(req.URL, "/slow") {
+				<-held
+			}
+			return card.Result{Preview: card.Preview{Title: "Hello"}}, nil
+		})
+		previews := cache.New(api.Limited(stub, 1), cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})
+		handler := api.NewServer(api.Deps{Previews: previews, Renderers: renderers})
+		ask := func(route, path string) *httptest.ResponseRecorder {
+			answer := httptest.NewRecorder()
+			handler.ServeHTTP(answer, httptest.NewRequestWithContext(t.Context(), http.MethodGet, route+"?url="+url.QueryEscape("https://example.com"+path), nil))
+			return answer
 		}
-		_, _ = io.WriteString(w, "<title>Hello</title>")
-	}))
-	t.Cleanup(site.Close)
-	release := sync.OnceFunc(func() { close(held) })
-	t.Cleanup(release)
-	opts := embisto.Defaults()
-	opts.AllowedNetworks = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	previews := cache.New(api.Limited(embisto.New(opts), 1), cache.NewMemory(1<<20, nil), cache.Options{TTL: time.Hour, FailureTTL: time.Minute})
-	server := httptest.NewServer(api.NewServer(api.Deps{Previews: previews, Renderers: renderers}))
-	t.Cleanup(server.Close)
-	previewOf := func(path string) string { return server.URL + "/v1/preview?url=" + url.QueryEscape(site.URL+path) }
-	get(t, previewOf("/cached"))
-	slow := make(chan int, 1)
-	go func() {
-		defer close(slow)
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, previewOf("/slow"), nil)
-		if err != nil {
-			return
-		}
-		if resp, err := http.DefaultClient.Do(req); err == nil {
-			_ = resp.Body.Close()
-			slow <- resp.StatusCode
-		}
-	}()
-	<-arrived
+		ask("/v1/preview", "/cached")
+		var slow, busy, compatible *httptest.ResponseRecorder
+		var asked sync.WaitGroup
+		asked.Go(func() { slow = ask("/v1/preview", "/slow") })
+		synctest.Wait()
 
-	busy := get(t, previewOf("/other"))
-	compatible := get(t, server.URL+"/iframely?url="+url.QueryEscape(site.URL+"/other"))
-	hit := get(t, previewOf("/cached"))
-	release()
-	slowStatus := <-slow
-	again := get(t, previewOf("/other"))
+		var refused sync.WaitGroup
+		refused.Go(func() { busy = ask("/v1/preview", "/other") })
+		refused.Go(func() { compatible = ask("/iframely", "/another") })
+		synctest.Wait()
+		hit := ask("/v1/preview", "/cached")
+		refused.Wait()
+		close(held)
+		asked.Wait()
+		again := ask("/v1/preview", "/other")
 
-	var refused struct {
-		Code string `json:"code"`
-	}
-	require.NoError(t, json.NewDecoder(busy.Body).Decode(&refused))
-	assert.Equal(t, []any{http.StatusServiceUnavailable, "busy", "1", http.StatusServiceUnavailable, "1", http.StatusOK, http.StatusOK, http.StatusOK}, []any{
-		busy.StatusCode, refused.Code, busy.Header.Get("Retry-After"), compatible.StatusCode, compatible.Header.Get("Retry-After"),
-		hit.StatusCode, slowStatus, again.StatusCode,
+		var problem struct {
+			Code string `json:"code"`
+		}
+		require.NoError(t, json.NewDecoder(busy.Body).Decode(&problem))
+		assert.Equal(t, []any{http.StatusServiceUnavailable, "busy", "1", http.StatusServiceUnavailable, "1", http.StatusOK, http.StatusOK, http.StatusOK}, []any{
+			busy.Code, problem.Code, busy.Header().Get("Retry-After"), compatible.Code, compatible.Header().Get("Retry-After"),
+			hit.Code, slow.Code, again.Code,
+		})
 	})
 }
 

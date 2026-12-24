@@ -220,15 +220,45 @@ func TestGetStopsFollowingAfterTheRedirectCap(t *testing.T) {
 	require.ErrorIs(t, err, fetch.ErrFailed)
 }
 
-func TestGetRefusesABodyOverTheLimit(t *testing.T) {
-	server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte(strings.Repeat("x", 1<<10+1)))
-	})
+func TestGetRefusesABodyOverTheLimitThatIsNoPage(t *testing.T) {
+	for _, mediaType := range []string{"application/json", "text/xml", "text/csv"} {
+		t.Run(mediaType, func(t *testing.T) {
+			server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", mediaType)
+				_, _ = w.Write([]byte(strings.Repeat(">", 1<<10+1)))
+			})
 
-	_, err := get(t, newClient(loopback), server.URL)
+			_, err := get(t, newClient(loopback), server.URL)
 
-	require.ErrorIs(t, err, fetch.ErrTooLarge)
+			require.ErrorIs(t, err, fetch.ErrTooLarge)
+		})
+	}
+}
+
+func TestGetSaysWhetherItCutThePage(t *testing.T) {
+	const limit = 1 << 10
+	tests := []struct {
+		name string
+		size int
+		want bool
+	}{
+		{"a small page is whole", 1, false},
+		{"a page of exactly the limit is whole", limit, false},
+		{"a page a byte over the limit is cut", limit + 1, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte(strings.Repeat(">", tt.size)))
+			})
+
+			page, err := get(t, newClient(loopback), server.URL)
+
+			require.NoError(t, err)
+			assert.Equal(t, []any{tt.want, min(tt.size, limit)}, []any{page.Truncated, len(page.Body)})
+		})
+	}
 }
 
 // TestGetRefusesHeadersOverTheLimit: a response's headers were read up to the standard library's 10 MiB, whatever the

@@ -60,4 +60,4 @@ Any other page that turns out to be a wall also gets a minimal card marked `limi
 - the request was sent on to a consent page (`consent_wall`);
 - a page below the site's root says nothing but the site's name (`blocked`).
 
-`embisto.NewFetcher` is the guarded client on its own, for a fetcher of yours to wrap.
+`embisto.NewFetcher` is the guarded client on its own, for a fetcher of yours to wrap. Of an HTML page over `Options.MaxBodySize` it returns the beginning and sets `Response.Truncated`.

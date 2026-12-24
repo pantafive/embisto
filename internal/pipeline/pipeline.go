@@ -175,7 +175,7 @@ func (p *Pipeline) make(ctx context.Context, r *run, in card.Input) (card.Previe
 	if err != nil {
 		return p.standIn(ctx, r, provider, in, card.Preview{}, notFound(err))
 	}
-	if resp.MediaType != "text/html" && resp.MediaType != "application/xhtml+xml" {
+	if !page.IsHTML(resp.MediaType) {
 		return p.enrich(ctx, r, assemble.Media(requested, resp.URL.String(), resp.MediaType)), "", nil
 	}
 	in.Page = page.Parse(resp)

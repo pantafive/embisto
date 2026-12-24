@@ -25,12 +25,13 @@ import (
 	"golang.org/x/net/html/charset"
 
 	"github.com/pantafive/embisto/card"
+	"github.com/pantafive/embisto/internal/page"
 )
 
 var (
 	// ErrBlocked is a URL whose address is not public, or a redirect to a scheme other than http and https.
 	ErrBlocked = errors.New("blocked address")
-	// ErrTooLarge is a body over the size limit.
+	// ErrTooLarge is a body over the size limit, unless it is an HTML page, which is cut.
 	ErrTooLarge = errors.New("body too large")
 	// ErrTimeout is a request that did not finish in time.
 	ErrTimeout = errors.New("timed out")
@@ -225,29 +226,30 @@ func mediaTypeOf(contentType string, body *bufio.Reader) (string, error) {
 	return mediaType, nil
 }
 
-// readText reads a text body within the size limit, decoded to UTF-8; other media come without one.
+// readText reads a text body within the size limit, decoded to UTF-8: of a larger HTML page, its beginning. Other media
+// come without one.
 func (c *Client) readText(ctx context.Context, body io.Reader, contentType string, resp *card.Response) error {
 	if !isText(resp.MediaType) {
 		return nil
 	}
-	var err error
-	resp.Body, err = c.read(ctx, body, resp.MediaType, contentType)
-	return err
-}
-
-func (c *Client) read(ctx context.Context, body io.Reader, mediaType, contentType string) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(body, c.maxBody+1))
 	if err != nil {
-		return nil, classify(ctx, err)
+		return classify(ctx, err)
 	}
-	if int64(len(raw)) > c.maxBody {
-		return nil, fmt.Errorf("%w: over %d bytes", ErrTooLarge, c.maxBody)
+	switch {
+	case int64(len(raw)) <= c.maxBody:
+	case page.IsHTML(resp.MediaType):
+		// What a card is made from stands at a page's beginning. Cut after a ">", UTF-8 stays valid, which is how decode
+		// knows it, and what the cut leaves open, a tag or a JSON-LD block, is skipped as malformed.
+		raw = raw[:bytes.LastIndexByte(raw[:c.maxBody], '>')+1]
+		resp.Truncated = true
+	default:
+		return fmt.Errorf("%w: over %d bytes", ErrTooLarge, c.maxBody)
 	}
-	decoded, err := decode(raw, mediaType, contentType)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFailed, err)
+	if resp.Body, err = decode(raw, resp.MediaType, contentType); err != nil {
+		return fmt.Errorf("%w: %w", ErrFailed, err)
 	}
-	return decoded, nil
+	return nil
 }
 
 // isText includes a structured type by any part of its subtype, such as application/json+oembed: the end of a part

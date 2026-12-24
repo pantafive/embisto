@@ -18,7 +18,8 @@ import (
 type Options struct {
 	// Timeout bounds one preview, every request it makes included.
 	Timeout time.Duration
-	// MaxBodySize is the most bytes read of one response; a larger one fails with too_large.
+	// MaxBodySize is the most bytes read of one response: a larger HTML page is previewed from its beginning, and any
+	// other larger text fails with too_large.
 	MaxBodySize  int64
 	MaxRedirects int
 	UserAgent    string

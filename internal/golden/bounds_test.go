@@ -3,7 +3,11 @@ package golden_test
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -137,6 +141,48 @@ func TestACallerThatGivesUpIsNoPoorCard(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, []string{"fetched page ok", "fetched oembed canceled"}, observer.events)
 	assert.NotContains(t, logged.String(), "poor card")
+}
+
+// TestAPageOverTheLimitGetsACardFromItsBeginning: no page names its charset, and the first kilobyte, which is sniffed
+// for one, is ASCII alone; so a page left with half a character would show in the title as windows-1252.
+func TestAPageOverTheLimitGetsACardFromItsBeginning(t *testing.T) {
+	const limit = 4 << 10
+	head := strings.Repeat("<!-- padding -->", 100)
+	tests := []struct {
+		name, mediaType, whole, cut string
+		want                        card.Preview
+	}{
+		// An odd number of bytes comes before the two-byte characters, so the limit falls inside one.
+		{"cut inside a character", "text/html", `<title>Café</title><p>`, strings.Repeat("é", limit), card.Preview{Title: "Café"}},
+		{
+			"cut inside a tag", "application/xhtml+xml", `<title>Café</title>`,
+			`<meta name="description" content="1 > 0` + strings.Repeat(" ", limit) + `">`,
+			card.Preview{Title: "Café"},
+		},
+		{
+			"cut inside a JSON-LD block", "text/html", `<title>Café</title><script type="application/ld+json">{"@type":"Article","author":"Zoë"}</script>`,
+			`<script type="application/ld+json">{"@type":"Article","headline":"Lost","description":"` + strings.Repeat("<b>é</b>", limit) + `"}</script>`,
+			card.Preview{Title: "Café", Author: "Zoë"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tt.mediaType)
+				_, _ = io.WriteString(w, head+tt.whole+tt.cut)
+			}))
+			t.Cleanup(site.Close)
+			opts := embisto.Defaults()
+			opts.MaxBodySize, opts.AllowedNetworks = limit, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+			opts.HomePages, opts.Enrichers = nil, []card.Enricher{}
+
+			result, err := embisto.New(opts).Extract(context.Background(), card.Request{URL: site.URL + "/post"})
+
+			require.NoError(t, err)
+			got := result.Preview
+			assert.Equal(t, tt.want, card.Preview{Title: got.Title, Description: got.Description, Author: got.Author})
+		})
+	}
 }
 
 // stalled serves nothing until the request's context ends.

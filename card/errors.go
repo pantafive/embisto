@@ -50,14 +50,15 @@ type CodeEntry struct {
 }
 
 // catalogue is every code embisto fails with; answers, the image route, the Iframely format and the API's spec are
-// derived from it. A text never holds what a page or the network said.
+// derived from it. A page that failed is 424, so that 5xx means embisto itself. A text never holds what a page or the
+// network said.
 var catalogue = []CodeEntry{
 	{CodeInvalidRequest, http.StatusBadRequest, "a parameter is malformed or out of range"},
 	{CodeInvalidURL, http.StatusBadRequest, "the URL is not an http or https address embisto can preview"},
 	{CodeBlockedURL, http.StatusForbidden, "the URL resolves to an address that is not public"},
-	{CodeFetchFailed, http.StatusBadGateway, "the page could not be fetched"},
-	{CodeTimeout, http.StatusGatewayTimeout, "the page did not answer in time"},
-	{CodeTooLarge, http.StatusBadGateway, "the page is larger than the limit"},
+	{CodeFetchFailed, http.StatusFailedDependency, "the page could not be fetched"},
+	{CodeTimeout, http.StatusFailedDependency, "the page did not answer in time"},
+	{CodeTooLarge, http.StatusFailedDependency, "the page is larger than the limit"},
 	{CodeNotFound, http.StatusNotFound, "the page or the item does not exist, or was removed"},
 	{CodeUnknownFormat, http.StatusBadRequest, "the server has no such format"},
 	{CodeNotCached, http.StatusNotFound, "nothing of this URL was cached"},

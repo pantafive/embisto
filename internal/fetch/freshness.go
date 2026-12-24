@@ -66,7 +66,8 @@ func duration(raw string) time.Duration {
 	return time.Duration(min(n, maxSeconds)) * time.Second
 }
 
-// expires is Expires minus Date; false when either is missing, true and zero when Expires is not a date.
+// expires is Expires minus Date, never less than zero; false when either is missing, true and zero when Expires is not
+// a date.
 func expires(header http.Header) (time.Duration, bool) {
 	raw := header.Get("Expires")
 	if raw == "" {
@@ -80,5 +81,5 @@ func expires(header http.Header) (time.Duration, bool) {
 	if err != nil {
 		return 0, false
 	}
-	return at.Sub(date), true
+	return max(0, at.Sub(date)), true
 }

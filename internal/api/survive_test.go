@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -82,10 +83,10 @@ func TestOneRequestCannotStopTheServer(t *testing.T) {
 		page      func(*url.URL) (card.Response, error)
 		status    int
 	}{
-		{"a wildcard scheme on a subdomain that does not resolve", "https://no-such-sub.assemblrworld.com/creation/1", failing(card.CodeFetchFailed, 0, "lookup no-such-sub.assemblrworld.com: no such host"), http.StatusBadGateway},
-		{"a listed URL answering 403", "https://vimeo.com/76979871", failing(card.CodeFetchFailed, http.StatusForbidden, "status 403"), http.StatusBadGateway},
-		{"a listed URL answering 503", "https://vimeo.com/76979871", failing(card.CodeFetchFailed, http.StatusServiceUnavailable, "status 503"), http.StatusBadGateway},
-		{"a listed URL that times out", "https://vimeo.com/76979871", failing(card.CodeTimeout, 0, "deadline exceeded"), http.StatusGatewayTimeout},
+		{"a wildcard scheme on a subdomain that does not resolve", "https://no-such-sub.assemblrworld.com/creation/1", failing(card.CodeFetchFailed, 0, "lookup no-such-sub.assemblrworld.com: no such host"), http.StatusFailedDependency},
+		{"a listed URL answering 403", "https://vimeo.com/76979871", failing(card.CodeFetchFailed, http.StatusForbidden, "status 403"), http.StatusFailedDependency},
+		{"a listed URL answering 503", "https://vimeo.com/76979871", failing(card.CodeFetchFailed, http.StatusServiceUnavailable, "status 503"), http.StatusFailedDependency},
+		{"a listed URL that times out", "https://vimeo.com/76979871", failing(card.CodeTimeout, 0, "deadline exceeded"), http.StatusFailedDependency},
 		{"a listed URL redirected to a consent wall", "https://vimeo.com/76979871", consentWall, http.StatusOK},
 	}
 	for _, tt := range tests {
@@ -135,6 +136,25 @@ func TestAPanickingModuleFailsOnlyItsPreview(t *testing.T) {
 		[]any{resp.StatusCode, resp.Header.Get("Content-Type"), refused.Detail, health.StatusCode})
 }
 
+// panickingLayer is a layer with a bug, outside the core that fails a panicking module's preview by itself.
+type panickingLayer struct{ failingWith }
+
+func (panickingLayer) Extract(context.Context, card.Request) (card.Result, error) {
+	panic("a layer's bug")
+}
+
+func TestAPanickingHandlerAnswersTheProblemOfInternal(t *testing.T) {
+	server := httptest.NewServer(api.NewServer(api.Deps{Previews: panickingLayer{}, Renderers: renderers}))
+	t.Cleanup(server.Close)
+
+	resp := get(t, server.URL+"/v1/preview?url="+url.QueryEscape("https://example.com/post"))
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, []any{http.StatusInternalServerError, "application/problem+json"}, []any{resp.StatusCode, resp.Header.Get("Content-Type")})
+	assert.JSONEq(t, `{"title":"Internal Server Error","status":500,"detail":"the request failed","code":"internal"}`, string(body))
+}
+
 func TestAPanicWhileMeasuringAPictureFailsOnlyTheMeasure(t *testing.T) {
 	opts := embisto.Defaults()
 	opts.Fetcher = scripted{
@@ -175,7 +195,7 @@ func TestAMadeUpSubdomainIsAFetchFailureNotACard(t *testing.T) {
 		status       int
 		kind         card.Type
 	}{
-		{"the provider says nothing of an item", `{"type":"rich","title":"",` + deadHostPlayer + `}`, http.StatusBadGateway, ""},
+		{"the provider says nothing of an item", `{"type":"rich","title":"",` + deadHostPlayer + `}`, http.StatusFailedDependency, ""},
 		{"the provider names an item but plays the dead host", `{"type":"rich","title":"Train 1","thumbnail_url":"https://amtraker.com/t.png",` + deadHostPlayer + `}`, http.StatusOK, card.TypeLink},
 	}
 	for _, tt := range tests {
