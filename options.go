@@ -74,7 +74,7 @@ func Defaults() Options {
 			sources.Twitter{},
 			sources.HTML{},
 		},
-		HomePages: cache.NewMemory(defaultHomePages, nil),
+		HomePages: cache.NewMemory(defaultHomePages),
 		Providers: []card.Provider{sites.YouTube{}, sites.X{}, sites.Reddit{}, sites.TikTok{}, sites.Walled{}},
 		Fallbacks: []card.Provider{sites.OEmbedList{}},
 		Enrichers: []card.Enricher{imagesize.Enricher{

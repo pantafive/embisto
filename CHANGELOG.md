@@ -4,6 +4,44 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+The [upgrade guide](https://github.com/pantafive/embisto/blob/v0.4.0/docs/upgrading.md) shows what to change, before and after.
+
+### Changed
+
+- **Breaking:** `/v1/preview` and `/i/` answer 424 when it is the page that failed, instead of 502 and 504, so a 5xx is never the page's. `card.Code.Status()`, `card.Catalogue()` and `Error.HTTPStatus()` give the same. `/iframely` and `/oembed` keep their statuses.
+- **Breaking:** `EMBISTO_CACHE_TTL` (default `1h`) replaces `EMBISTO_CACHE_MIN_TTL`: how long a preview is kept when its page says nothing about caching; `0` keeps no such preview. The server does not start with the old variable set, nor with an `EMBISTO_CACHE_TTL` over `EMBISTO_CACHE_MAX_TTL`.
+- **Breaking:** `card.CodeOf` gives `canceled` for a canceled context and `timeout` for an expired deadline, instead of `fetch_failed`, when the error carries no code of its own.
+- **Breaking:** `card.Error.Status` is now `card.Error.PageStatus`: what the page answered, zero when it did not.
+- **Breaking:** `Extract` and `Purge` of the library refuse a negative size or a malformed language as `invalid_request`, as the server does; both were ignored. The server now also refuses a malformed tag its own pattern lets through, such as `en-a`.
+- **Breaking:** what `thumbnails.Signer.Verify`, `thumbnails.Resizer.Process` and `thumbnails.Cost` refuse is a `*card.Error` with its code. `errors.Is` with `thumbnails.ErrBusy` and the others works as before, `==` does not.
+- **Breaking:** `Fetch` of `embisto.NewFetcher` returns the beginning of an HTML page over `Options.MaxBodySize` instead of failing with `too_large`; the new `card.Response.Truncated` says that a page was cut.
+- **Breaking:** an empty `cache.Options` keeps previews as the server does: an hour when the page says nothing, 24 hours at most, and a failure for a minute.
+- **Breaking:** the shared store in Redis moves from `cache` to the new package `cache/redisstore`. A program that does not use it no longer links the Redis client: the smallest one goes from 11.1 to 8.6 MB.
+- **Breaking:** the cache layer takes the shared lock from its store, when the store implements `cache.Locker`.
+- **Breaking:** `cache.NewMemory` takes only the budget, no clock.
+- An HTML page over the 5 MiB body limit gets a card from its beginning instead of failing with `too_large`. Other text over the limit, such as JSON or XML, still fails.
+- A preview beyond `EMBISTO_MAX_CONCURRENT_PREVIEWS` waits up to two seconds for a slot before it is refused as `busy`. At most four wait per slot; one more is refused at once. The slowest answer of one instance takes 7 seconds instead of 5.
+- A caller whose own deadline ran out is answered `timeout` instead of 500 `internal`, or `fetch_failed` for thumbnails. A preview its caller canceled is no longer counted as an `error` card in `embisto_cards_total`, nor logged as a `poor card`.
+
+### Removed
+
+- **Breaking:** `cache.Options.MinTTL`, `cache.Options.Locker` and `cache.TTLMin`, and with the last the `min` source of `embisto_cache_ttl_source_total`.
+
+### Fixed
+
+- `EMBISTO_CACHE_MAX_TTL` alone works at any value: below five minutes, or `0` for no cap, it used to stop the server. It caps a failure too, as `cache.Options.MaxTTL` does in the library.
+- Through the cache, the caller whose request failed gets the failure with its cause, so the `no preview` log line says why a fetch failed; the store still keeps no cause. Callers that waited on one shared request each get a preview of their own.
+- A `max-age` or an `Age` too long to represent counts as 2^31 seconds: such a page is cached, where a `max-age` like `31536000000` used to count as zero.
+- A page whose `Expires` is centuries before its `Date` and that carries an `Age` is not cached; an overflow kept it for `EMBISTO_CACHE_MAX_TTL`.
+- A width or height below 0 or over 65536 pixels, stated by a page or an oEmbed answer, makes the size unknown instead of reaching the card.
+- The answer to a request whose handler panicked carries `code: internal`, like every other problem.
+
+### Security
+
+- A response's headers are capped at 1 MiB; the standard library's 10 MiB applied before.
+- `168.63.129.16`, where Azure serves its platform to every host, is refused like the link-local metadata address.
+- A home page's picture address over 4096 bytes is no longer remembered.
+
 ## [0.3.3] - 2026-12-22
 
 ### Fixed

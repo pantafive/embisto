@@ -1,4 +1,6 @@
-package cache
+// Package redisstore is the store of package cache that instances share through Redis, or anything that speaks its
+// protocol: Valkey, KeyDB, Dragonfly.
+package redisstore
 
 import (
 	"context"
@@ -7,6 +9,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/pantafive/embisto/cache"
 )
 
 // downFor is how long a shared cache that failed is left alone before it is tried again.
@@ -14,37 +18,47 @@ const downFor = 5 * time.Second
 
 var errSharedCacheDown = errors.New("the shared cache does not answer")
 
-// RedisOptions shape a shared store.
-type RedisOptions struct {
+// Options shape a shared store.
+type Options struct {
 	// Fallback serves while the shared store does not answer: each instance keeps its own previews then, and
-	// identical requests make one preview per instance rather than one between them. Nil keeps up to 10000 entries
-	// in memory. It is emptied when the shared store answers again, so that nothing it kept outlives a purge made
+	// identical requests make one preview per instance rather than one between them. Nil keeps up to 64 MiB in
+	// memory. It is emptied when the shared store answers again, so that nothing it kept outlives a purge made
 	// meanwhile on the shared store.
-	Fallback *Memory
+	Fallback *cache.Memory
 	Log      *slog.Logger
-	Observer RedisObserver
+	Observer Observer
 	// Now is the clock the outage is timed by; nil is the real one.
 	Now func() time.Time
+}
+
+// Observer hears whether the shared store answers.
+type Observer interface {
+	// RedisUp is the shared store starting or stopping to answer.
+	RedisUp(isUp bool)
+	// RedisFailed is an operation it failed, which the fallback served instead.
+	RedisFailed()
 }
 
 // defaultFallbackBudget is how many bytes an instance keeps for itself while the shared store is down.
 const defaultFallbackBudget = 64 << 20
 
-// Redis is the shared store while it answers, the fallback while it does not.
-type Redis struct {
+// Store is the shared store while it answers, the fallback while it does not.
+type Store struct {
 	shared *redisStore
-	opts   RedisOptions
+	opts   Options
 
 	mu        sync.Mutex
 	downUntil time.Time
 	isDown    bool
 }
 
-// NewRedis shares a store between instances through Redis or anything that speaks its protocol: Valkey, KeyDB,
-// Dragonfly. The URL is redis:// or rediss://. While it does not answer, the fallback serves, with a warning when that
-// starts and ends; a purge then fails, since what it drops would reappear when the shared store is back. It is also
-// the Locker the instances agree through.
-func NewRedis(rawURL string, opts RedisOptions) (*Redis, error) {
+// A cache.Layer finds the lock only by this interface, and says nothing when a store has none.
+var _ cache.Locker = (*Store)(nil)
+
+// New shares a store between instances. The URL is redis:// or rediss://. While it does not answer, the fallback
+// serves, with a warning when that starts and ends; a purge then fails, since what it drops would reappear when the
+// shared store is back. It is also the cache.Locker the instances agree through.
+func New(rawURL string, opts Options) (*Store, error) {
 	shared, err := newRedisStore(rawURL)
 	if err != nil {
 		return nil, err
@@ -56,30 +70,30 @@ func NewRedis(rawURL string, opts RedisOptions) (*Redis, error) {
 		opts.Now = time.Now
 	}
 	if opts.Fallback == nil {
-		opts.Fallback = NewMemory(defaultFallbackBudget, opts.Now)
+		opts.Fallback = cache.NewMemory(defaultFallbackBudget)
 	}
-	return &Redis{shared: shared, opts: opts}, nil
+	return &Store{shared: shared, opts: opts}, nil
 }
 
-func (f *Redis) Get(ctx context.Context, key string) ([]byte, bool, error) {
+func (f *Store) Get(ctx context.Context, key string) ([]byte, bool, error) {
 	if f.down() {
-		return f.opts.Fallback.Get(ctx, key)
+		return f.opts.Fallback.Get(ctx, key) //nolint:wrapcheck // memory never fails
 	}
 	value, ok, err := f.shared.Get(ctx, key)
 	if f.failed(ctx, err) {
-		return f.opts.Fallback.Get(ctx, key)
+		return f.opts.Fallback.Get(ctx, key) //nolint:wrapcheck // memory never fails
 	}
 	return value, ok, nil
 }
 
-func (f *Redis) Set(ctx context.Context, group, key string, value []byte, ttl time.Duration) error {
+func (f *Store) Set(ctx context.Context, group, key string, value []byte, ttl time.Duration) error {
 	if f.down() || f.failed(ctx, f.shared.Set(ctx, group, key, value, ttl)) {
-		return f.opts.Fallback.Set(ctx, group, key, value, ttl)
+		return f.opts.Fallback.Set(ctx, group, key, value, ttl) //nolint:wrapcheck // memory never fails
 	}
 	return nil
 }
 
-func (f *Redis) Delete(ctx context.Context, key string) (int, error) {
+func (f *Store) Delete(ctx context.Context, key string) (int, error) {
 	if f.down() {
 		return 0, errSharedCacheDown
 	}
@@ -90,7 +104,7 @@ func (f *Redis) Delete(ctx context.Context, key string) (int, error) {
 	return dropped, nil
 }
 
-func (f *Redis) DeleteGroup(ctx context.Context, group string) (int, error) {
+func (f *Store) DeleteGroup(ctx context.Context, group string) (int, error) {
 	if f.down() {
 		return 0, errSharedCacheDown
 	}
@@ -103,7 +117,7 @@ func (f *Redis) DeleteGroup(ctx context.Context, group string) (int, error) {
 
 // Lock takes the shared lock; while the shared cache does not answer, every instance makes its own preview, so the
 // lock is granted at once.
-func (f *Redis) Lock(ctx context.Context, key string, ttl time.Duration) (func(context.Context) error, bool, error) {
+func (f *Store) Lock(ctx context.Context, key string, ttl time.Duration) (func(context.Context) error, bool, error) {
 	alone := func(context.Context) error { return nil }
 	if f.down() {
 		return alone, true, nil
@@ -115,7 +129,7 @@ func (f *Redis) Lock(ctx context.Context, key string, ttl time.Duration) (func(c
 	return release, ok, nil
 }
 
-func (f *Redis) down() bool {
+func (f *Store) down() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.isDown && f.opts.Now().Before(f.downUntil)
@@ -123,7 +137,7 @@ func (f *Redis) down() bool {
 
 // failed notes how an operation went: an error marks the shared cache down for a while, a success after an outage
 // marks it up again. It says whether the operation failed.
-func (f *Redis) failed(ctx context.Context, err error) bool {
+func (f *Store) failed(ctx context.Context, err error) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err == nil {
@@ -151,7 +165,7 @@ func (f *Redis) failed(ctx context.Context, err error) bool {
 	return true
 }
 
-func (f *Redis) backendUp(isUp bool) {
+func (f *Store) backendUp(isUp bool) {
 	if f.opts.Observer != nil {
 		f.opts.Observer.RedisUp(isUp)
 	}

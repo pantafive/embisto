@@ -3,18 +3,24 @@ package main
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/pantafive/embisto"
+	"github.com/pantafive/embisto/card"
 	"github.com/pantafive/embisto/internal/api"
+	"github.com/pantafive/embisto/internal/metrics"
+	"github.com/pantafive/embisto/internal/settings"
 )
 
 func TestRunStopsOnATemplateThatCannotServe(t *testing.T) {
@@ -91,4 +97,56 @@ func TestServerTimeoutsOutlastTheSlowestAnswer(t *testing.T) {
 		// Kubernetes' default grace of 30 seconds runs out.
 		shutdownGrace > slowest, unreadyFor+shutdownGrace < 30*time.Second,
 	})
+}
+
+// said is a core whose pages say the freshness.
+type said card.Freshness
+
+func (s said) Extract(context.Context, card.Request) (card.Result, error) {
+	return card.Result{Freshness: card.Freshness(s)}, nil
+}
+
+func (said) Purge(context.Context, card.Request) (int, error) {
+	return 0, nil
+}
+
+func TestTheServerKeepsPreviewsAsItsSettingsSay(t *testing.T) {
+	// Neither is the cache's own default, which a setting left out would give.
+	loaded := settings.Settings{CacheMemory: 1 << 20, CacheTTL: 90 * time.Minute, CacheMaxTTL: 2 * time.Hour}
+	tests := []struct {
+		name string
+		page said
+		want time.Duration
+	}{
+		{"a page that says nothing", said{}, loaded.CacheTTL},
+		{"a page that allows a year", said{MaxAge: 365 * 24 * time.Hour, Known: true}, loaded.CacheMaxTTL},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				previews := layered(tt.page, nil, loaded, slog.New(slog.DiscardHandler), metrics.New())
+
+				result, err := previews.Extract(t.Context(), card.Request{URL: "https://example.com"})
+
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, time.Until(result.Expires))
+			})
+		})
+	}
+}
+
+// The lock is granted while the store does not answer, so none has to run to see the server take it.
+func TestTheServerTakesTheLockOfItsSharedStore(t *testing.T) {
+	stopped := httptest.NewServer(nil)
+	stopped.Close()
+	loaded, log, measured := settings.Settings{CacheURL: "redis://" + stopped.Listener.Addr().String()}, slog.New(slog.DiscardHandler), metrics.New()
+	shared, err := sharedStore(loaded, log, measured)
+	require.NoError(t, err)
+
+	_, err = layered(said{}, shared, loaded, log, measured).Extract(t.Context(), card.Request{URL: "https://example.com"})
+	require.NoError(t, err)
+	page := httptest.NewRecorder()
+	measured.Handler().ServeHTTP(page, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+
+	assert.Contains(t, page.Body.String(), `embisto_cache_locks_total{outcome="acquired"} 1`)
 }

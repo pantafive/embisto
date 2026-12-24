@@ -61,7 +61,7 @@ func New() *Metrics {
 			Name: "embisto_cache_locks_total", Help: "Shared cache locks: acquired, waited for another's preview, timeout, or error.",
 		}, []string{labelOutcome}),
 		ttls: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "embisto_cache_ttl_source_total", Help: "Where kept entries' TTLs came from: origin, min, max, default, or failure.",
+			Name: "embisto_cache_ttl_source_total", Help: "Where kept entries' TTLs came from: origin, max, default, or failure.",
 		}, []string{"source"}),
 		backendUp: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "embisto_cache_backend_up", Help: "Whether the shared cache answers; 0 means memory serves in its place.",

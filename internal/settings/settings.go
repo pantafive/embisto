@@ -28,15 +28,10 @@ const (
 	// defaultMaxConcurrentPreviews is far more than an instance makes at once for ordinary traffic, few enough that
 	// pages being read stay a fraction of the memory the rest takes.
 	defaultMaxConcurrentPreviews = 32
-	// cacheTTL is how long a preview is served from the cache when its origin says nothing: pages change their cards
+	// defaultTTL is how long a preview is served from the cache when its origin says nothing: pages change their cards
 	// rarely.
-	cacheTTL = time.Hour
-	// defaultMinTTL bounds the default lifetime only when the origin supplies no caching policy.
-	defaultMinTTL = 5 * time.Minute
+	defaultTTL    = time.Hour
 	defaultMaxTTL = 24 * time.Hour
-	// failureTTL is how long a failed preview is: long enough to absorb a burst of retries, short enough that a page
-	// back up is soon previewed again.
-	failureTTL = time.Minute
 )
 
 // Settings say where the server listens, whom it serves and how much it keeps.
@@ -62,11 +57,10 @@ type Settings struct {
 	// CacheMemory is how many bytes of previews the in-memory cache holds; zero turns it off, but not a shared cache,
 	// whose stand-in while it does not answer holds at least a MiB.
 	CacheMemory int64
-	CacheTTL    time.Duration
-	// CacheMinTTL and CacheMaxTTL bound the TTL an origin asks for.
-	CacheMinTTL time.Duration
+	// CacheTTL is how long a preview is kept when its origin says nothing, CacheMaxTTL permitting; negative keeps none.
+	CacheTTL time.Duration
+	// CacheMaxTTL is the longest any preview or failure is kept; negative is no cap.
 	CacheMaxTTL time.Duration
-	FailureTTL  time.Duration
 	// MaxConcurrentPreviews is how many previews are made at once; any more waits for a slot, then is refused as busy.
 	MaxConcurrentPreviews int
 	LogLevel              slog.Level
@@ -86,8 +80,6 @@ func Load(environ func() []string) (Settings, error) {
 		TemplatesDir: env["EMBISTO_TEMPLATES_DIR"],
 		// Sites answer in the language of wherever the server runs, unless asked otherwise.
 		DefaultAcceptLanguage: cmp.Or(env["EMBISTO_DEFAULT_ACCEPT_LANGUAGE"], defaultLanguage),
-		CacheTTL:              cacheTTL,
-		FailureTTL:            failureTTL,
 	}
 	if err := loaded.readServer(env); err != nil {
 		return Settings{}, err
@@ -138,15 +130,22 @@ func (s *Settings) readCache(env map[string]string) error {
 	if s.CacheMemory, err = bytesOf(env, "EMBISTO_CACHE_MEMORY", defaultCacheMemory); err != nil {
 		return err
 	}
-	if s.CacheMinTTL, err = duration(env, "EMBISTO_CACHE_MIN_TTL", defaultMinTTL); err != nil {
+	if env["EMBISTO_CACHE_MIN_TTL"] != "" {
+		return fmt.Errorf("%w: EMBISTO_CACHE_MIN_TTL is gone: if it was an hour or less, remove it; if it was longer, give its value to EMBISTO_CACHE_TTL", ErrInvalid)
+	}
+	ttl, err := duration(env, "EMBISTO_CACHE_TTL", defaultTTL)
+	if err != nil {
 		return err
 	}
-	if s.CacheMaxTTL, err = duration(env, "EMBISTO_CACHE_MAX_TTL", defaultMaxTTL); err != nil {
+	maxTTL, err := duration(env, "EMBISTO_CACHE_MAX_TTL", defaultMaxTTL)
+	if err != nil {
 		return err
 	}
-	if s.CacheMinTTL > s.CacheMaxTTL {
-		return fmt.Errorf("%w: EMBISTO_CACHE_MIN_TTL=%s is over EMBISTO_CACHE_MAX_TTL=%s", ErrInvalid, s.CacheMinTTL, s.CacheMaxTTL)
+	if env["EMBISTO_CACHE_TTL"] != "" && maxTTL > 0 && ttl > maxTTL {
+		return fmt.Errorf("%w: EMBISTO_CACHE_TTL=%s is over EMBISTO_CACHE_MAX_TTL=%s", ErrInvalid, ttl, maxTTL)
 	}
+	// The variables' zeros keep none and lift the cap; the cache's own zeros are its defaults.
+	s.CacheTTL, s.CacheMaxTTL = cmp.Or(ttl, -1), cmp.Or(maxTTL, -1)
 	return nil
 }
 

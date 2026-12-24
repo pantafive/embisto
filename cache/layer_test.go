@@ -53,13 +53,11 @@ func released(err error) *counted {
 
 var now = time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 
-// options keep a preview at least five minutes and at most a day, an hour when the origin says nothing.
-var options = cache.Options{
-	TTL: time.Hour, MinTTL: 5 * time.Minute, MaxTTL: 24 * time.Hour, FailureTTL: time.Minute, Now: func() time.Time { return now },
-}
+// options are the defaults, at a time that stands still.
+var options = cache.Options{Now: func() time.Time { return now }}
 
 func memory() *cache.Memory {
-	return cache.NewMemory(1<<20, func() time.Time { return now })
+	return cache.NewMemory(1 << 20)
 }
 
 // recorder hears what a layer does.
@@ -220,6 +218,46 @@ func TestLayerReadsAFailureKeptByAnOlderVersion(t *testing.T) {
 	assert.Equal(t, []any{card.CodeNotFound, http.StatusGone, http.StatusGone}, []any{failed.Code, failed.PageStatus, failed.HTTPStatus()})
 }
 
+// shared is a store two instances use, with one lock between them.
+type shared struct {
+	*cache.Memory
+
+	lock sync.Mutex
+}
+
+func (s *shared) Lock(context.Context, string, time.Duration) (func(context.Context) error, bool, error) {
+	if !s.lock.TryLock() {
+		return nil, false, nil
+	}
+	return func(context.Context) error {
+		s.lock.Unlock()
+		return nil
+	}, true, nil
+}
+
+func TestInstancesMakeOnePreviewBetweenThemWhenTheirStoreLocks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		next, store := &counted{release: make(chan struct{})}, &shared{Memory: memory()}
+		titles := make([]string, 2)
+		errs := make([]error, 2)
+		var instances sync.WaitGroup
+		for i := range titles {
+			previews := cache.New(next, store, cache.Options{})
+			instances.Go(func() {
+				var result card.Result
+				result, errs[i] = previews.Extract(context.Background(), card.Request{URL: "https://example.com"})
+				titles[i] = result.Preview.Title
+			})
+		}
+		synctest.Wait() // both missed: one makes the preview, the other waits for it
+		close(next.release)
+		instances.Wait()
+
+		require.Equal(t, []error{nil, nil}, errs)
+		assert.Equal(t, []any{[]string{"cached", "cached"}, int32(1)}, []any{titles, next.calls.Load()})
+	})
+}
+
 func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -227,7 +265,7 @@ func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {
 		want      time.Duration
 	}{
 		{"what the origin says", card.Freshness{MaxAge: 10 * time.Minute, Known: true}, 10 * time.Minute},
-		{"origin shorter than minimum", card.Freshness{Known: true, MaxAge: time.Second}, time.Second},
+		{"what the origin says, however short", card.Freshness{Known: true, MaxAge: time.Second}, time.Second},
 		{"no longer than the maximum", card.Freshness{MaxAge: 1000 * time.Hour, Known: true}, 24 * time.Hour},
 		{"the default when it says nothing", card.Freshness{}, time.Hour},
 	}
@@ -260,7 +298,7 @@ func TestLayerTreatsAnEntryPastItsExpiryAsStale(t *testing.T) {
 	opts.Now = func() time.Time { return clock }
 	observer := &recorder{}
 	opts.Observer = observer
-	previews := cache.New(released(nil), cache.NewMemory(1<<20, opts.Now), opts)
+	previews := cache.New(released(nil), cache.NewMemory(1<<20), opts)
 	req := card.Request{URL: "https://example.com/post"}
 	_, err := previews.Extract(context.Background(), req)
 	require.NoError(t, err)
@@ -339,15 +377,15 @@ func TestStackedLayersKeepAPreviewNoLongerThanItsOriginAllows(t *testing.T) {
 	opts := options
 	opts.Now = func() time.Time { return clock }
 	next := released(nil)
-	inner := cache.New(next, cache.NewMemory(1<<20, opts.Now), opts)
-	outer := cache.New(inner, cache.NewMemory(1<<20, opts.Now), opts)
+	inner := cache.New(next, cache.NewMemory(1<<20), opts)
+	outer := cache.New(inner, cache.NewMemory(1<<20), opts)
 	req := card.Request{URL: "https://example.com/post"}
 
 	made, err := outer.Extract(context.Background(), req)
 	require.NoError(t, err)
 	clock = clock.Add(4 * time.Minute)
 	// A second outer layer, empty, meets the inner one's entry four minutes old.
-	later, err := cache.New(inner, cache.NewMemory(1<<20, opts.Now), opts).Extract(context.Background(), req)
+	later, err := cache.New(inner, cache.NewMemory(1<<20), opts).Extract(context.Background(), req)
 	require.NoError(t, err)
 	purged, err := outer.Purge(context.Background(), req)
 
@@ -390,26 +428,28 @@ func TestPurgeReachesWhatTheCoreRemembersOfTheSite(t *testing.T) {
 	assert.Equal(t, []any{2, int32(2)}, []any{purged, homes.Load()})
 }
 
-// TestTheBoundsHoldForAPageThatSaysNothing: the default for a page without caching headers once escaped them.
-func TestTheBoundsHoldForAPageThatSaysNothing(t *testing.T) {
+func TestLayerKeepsByTheOptionsGiven(t *testing.T) {
 	tests := []struct {
-		name     string
-		min, max time.Duration
-		want     time.Duration
+		name string
+		opts cache.Options
+		next card.Extractor
+		want time.Time
 	}{
-		{"a maximum below the default", 0, 30 * time.Minute, 30 * time.Minute},
-		{"a minimum above the default", 2 * time.Hour, 0, 2 * time.Hour},
+		{"a maximum below the default", cache.Options{MaxTTL: 30 * time.Minute}, said(card.Freshness{}), now.Add(30 * time.Minute)},
+		{"no maximum", cache.Options{MaxTTL: -1}, said(card.Freshness{MaxAge: 1000 * time.Hour, Known: true}), now.Add(1000 * time.Hour)},
+		{"no preview whose origin says nothing", cache.Options{TTL: -1}, said(card.Freshness{}), time.Time{}},
+		{"a failure over the maximum", cache.Options{MaxTTL: 10 * time.Second}, released(&card.Error{Code: card.CodeTimeout}), now.Add(10 * time.Second)},
+		{"a failure without a maximum", cache.Options{MaxTTL: -1}, released(&card.Error{Code: card.CodeTimeout}), now.Add(time.Minute)},
+		{"no failure", cache.Options{FailureTTL: -1}, released(&card.Error{Code: card.CodeTimeout}), time.Time{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			opts := options
-			opts.MinTTL, opts.MaxTTL = tt.min, tt.max
-			previews := cache.New(said(card.Freshness{}), memory(), opts)
+			tt.opts.Now = options.Now
+			previews := cache.New(tt.next, memory(), tt.opts)
 
-			result, err := previews.Extract(context.Background(), card.Request{URL: "https://example.com/post"})
+			result, _ := previews.Extract(context.Background(), card.Request{URL: "https://example.com/post"})
 
-			require.NoError(t, err)
-			assert.Equal(t, now.Add(tt.want), result.Expires)
+			assert.Equal(t, tt.want, result.Expires)
 		})
 	}
 }

@@ -14,8 +14,8 @@ The server reads its settings from the environment; `embisto help` lists its com
 | `EMBISTO_YOUTUBE_NOCOOKIE` | `false` | Embed YouTube's player from youtube-nocookie.com, which sets no cookies until the video plays. |
 | `EMBISTO_DEFAULT_ACCEPT_LANGUAGE` | `en` | The `Accept-Language` pages are asked in. Without it, sites answer in the language of wherever the server runs. A request can name its own with `?lang=`. |
 | `EMBISTO_CACHE_MEMORY` | `128MiB` | How much memory the previews kept in the process may take, such as `512MiB`; the least recently used go first. Without `EMBISTO_CACHE_URL`, `0` turns the cache off; with it, the shared cache stays on, and at least 1 MiB serves while it does not answer. |
-| `EMBISTO_CACHE_MIN_TTL` | `5m` | The minimum default lifetime when the origin supplies no caching policy; never overrides an explicit origin lifetime or restriction. |
-| `EMBISTO_CACHE_MAX_TTL` | `24h` | The longest time a preview is kept, whatever its page allows. |
+| `EMBISTO_CACHE_TTL` | `1h` | How long a preview is kept when its page says nothing about caching; `0` keeps no such preview. A value over `EMBISTO_CACHE_MAX_TTL` stops startup. |
+| `EMBISTO_CACHE_MAX_TTL` | `24h` | The longest time a preview or a failure is kept, whatever the page allows; `0` lifts the cap. Below an hour, it caps the default of `EMBISTO_CACHE_TTL` too. |
 | `EMBISTO_CACHE_URL` | | A `redis://` or `rediss://` URL of a cache shared by every instance: Redis, Valkey, KeyDB or Dragonfly. Empty keeps previews in each instance's memory. |
 | `EMBISTO_MAX_CONCURRENT_PREVIEWS` | `32` | How many previews an instance makes at once. Any more waits up to two seconds for a slot, then is refused with 503 `busy` and `Retry-After`; at most four wait per slot, and one more is refused at once. A preview served from the cache, or one a request already waits for, takes no slot. |
 | `EMBISTO_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON. |

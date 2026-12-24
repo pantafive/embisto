@@ -9,16 +9,8 @@ type Observer interface {
 	Coalesced(scope string)
 	// Locked is how a shared lock went: acquired, waited for another's preview, timeout, or error.
 	Locked(outcome string)
-	// TTLChosen is where a kept entry's TTL came from: origin, min, max, default, or failure.
+	// TTLChosen is where a kept entry's TTL came from: origin, max, default, or failure.
 	TTLChosen(source string)
-}
-
-// RedisObserver hears whether the shared store in Redis answers.
-type RedisObserver interface {
-	// RedisUp is the shared store starting or stopping to answer.
-	RedisUp(isUp bool)
-	// RedisFailed is an operation it failed, which the fallback served instead.
-	RedisFailed()
 }
 
 // Lookup results, TTL sources, lock outcomes and coalescing scopes, as the observer hears them.
@@ -28,7 +20,6 @@ const (
 	LookupStale = "stale"
 
 	TTLOrigin  = "origin"
-	TTLMin     = "min"
 	TTLMax     = "max"
 	TTLDefault = "default"
 	TTLFailure = "failure"

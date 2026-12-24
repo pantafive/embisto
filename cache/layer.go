@@ -20,17 +20,14 @@ import (
 
 // Options say how long previews and failures are kept, and how instances sharing a store agree.
 type Options struct {
-	// TTL is how long a preview is kept when its origin says nothing about it.
+	// TTL is how long a preview is kept when its origin says nothing about it. Zero is an hour; a negative one keeps
+	// no such preview.
 	TTL time.Duration
-	// MinTTL bounds the default when the origin says nothing; MaxTTL caps all positive lifetimes.
-	// Explicit origin lifetimes, including zero, are never extended. Zero lifts the bound.
-	MinTTL time.Duration
+	// MaxTTL is the longest a preview or a failure is kept, whether its origin, TTL or FailureTTL says how long. Zero
+	// is 24 hours; a negative one lifts the cap.
 	MaxTTL time.Duration
-	// FailureTTL is how long a failure with a code is kept.
+	// FailureTTL is how long a failure with a code is kept. Zero is a minute; a negative one keeps no failure.
 	FailureTTL time.Duration
-	// Locker, for a store shared between instances, lets them make one preview between them; nil makes one per
-	// instance.
-	Locker Locker
 	// LockTTL is how long an instance may hold a preview's lock; it outlasts the slowest preview, so a crashed holder
 	// frees it in time. Zero is a minute.
 	LockTTL time.Duration
@@ -48,7 +45,12 @@ type Options struct {
 const version = "v2"
 
 const (
-	defaultLockTTL = time.Minute
+	defaultTTL    = time.Hour
+	defaultMaxTTL = 24 * time.Hour
+	// defaultFailureTTL is long enough to absorb a burst of retries, short enough that a page back up is soon previewed
+	// again.
+	defaultFailureTTL = time.Minute
+	defaultLockTTL    = time.Minute
 	// staleGrace keeps an entry a little past its expiry, so that finding it can be counted as stale.
 	staleGrace = time.Minute
 	firstPoll  = 25 * time.Millisecond
@@ -56,13 +58,14 @@ const (
 )
 
 // Layer serves previews from a store, and makes one preview for many identical requests that arrive at once: in the
-// process always, across instances with a Locker. A preview is kept as long as its origin allows, within the bounds;
-// a failure with a code for less long; a caller that gave up, not at all.
+// process always, across instances when the store is a Locker. A preview is kept as long as its origin allows,
+// up to a cap; a failure with a code for less long; a caller that gave up, not at all.
 type Layer struct {
-	next  card.Extractor
-	store Store
-	opts  Options
-	calls singleflight.Group
+	next   card.Extractor
+	store  Store
+	locker Locker // nil when the store is none
+	opts   Options
+	calls  singleflight.Group
 }
 
 // New keeps the previews next makes in the store.
@@ -71,12 +74,19 @@ func New(next card.Extractor, store Store, opts Options) *Layer {
 	if opts.Observer == nil {
 		opts.Observer = unobserved{}
 	}
+	opts.TTL = cmp.Or(opts.TTL, defaultTTL)
+	opts.MaxTTL = cmp.Or(opts.MaxTTL, defaultMaxTTL)
+	opts.FailureTTL = cmp.Or(opts.FailureTTL, defaultFailureTTL)
+	if opts.MaxTTL > 0 {
+		opts.FailureTTL = min(opts.FailureTTL, opts.MaxTTL)
+	}
 	opts.LockTTL = cmp.Or(opts.LockTTL, defaultLockTTL)
 	opts.Wait = cmp.Or(opts.Wait, opts.LockTTL)
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Layer{next: next, store: store, opts: opts}
+	locker, _ := store.(Locker)
+	return &Layer{next: next, store: store, locker: locker, opts: opts}
 }
 
 // entry is what the store keeps of a preview or a failure.
@@ -171,12 +181,12 @@ func (l *Layer) copied(ctx context.Context, shared *card.Preview) *card.Preview 
 // fill makes the preview, or, when another instance is making it, waits for that one: polling the store, taking the
 // lock when it is freed without a value, and making the preview itself when the wait runs out rather than failing.
 func (l *Layer) fill(ctx context.Context, key cacheKey, req card.Request) entry {
-	if l.opts.Locker == nil {
+	if l.locker == nil {
 		return l.make(ctx, key, req)
 	}
 	deadline, poll := l.opts.Now().Add(l.opts.Wait), firstPoll
 	for waited := false; ; waited = true {
-		release, ok, err := l.opts.Locker.Lock(ctx, key.name+":lock", l.opts.LockTTL)
+		release, ok, err := l.locker.Lock(ctx, key.name+":lock", l.opts.LockTTL)
 		switch {
 		case err != nil:
 			l.opts.Observer.Locked(LockError)
@@ -239,20 +249,16 @@ func (l *Layer) make(ctx context.Context, key cacheKey, req card.Request) entry 
 	return kept
 }
 
-// ttl is how long to keep a preview whose origin said what it did, within the bounds, and where that came from.
+// ttl is how long to keep a preview whose origin said what it did, up to the cap, and where that came from.
 func (l *Layer) ttl(said card.Freshness) (time.Duration, string) {
 	ttl, source := l.opts.TTL, TTLDefault
 	if said.Known {
 		ttl, source = said.MaxAge, TTLOrigin
 	}
-	switch {
-	case !said.Known && l.opts.MinTTL > 0 && ttl < l.opts.MinTTL:
-		return l.opts.MinTTL, TTLMin
-	case l.opts.MaxTTL > 0 && ttl > l.opts.MaxTTL:
+	if l.opts.MaxTTL > 0 && ttl > l.opts.MaxTTL {
 		return l.opts.MaxTTL, TTLMax
-	default:
-		return ttl, source
 	}
+	return ttl, source
 }
 
 func (l *Layer) keep(ctx context.Context, key cacheKey, kept entry, ttl time.Duration) {

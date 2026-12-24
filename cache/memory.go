@@ -17,7 +17,6 @@ type Memory struct {
 	mu      sync.Mutex
 	budget  int64
 	used    int64
-	now     func() time.Time
 	entries map[string]*list.Element
 	groups  map[string]map[string]*list.Element
 	recency *list.List
@@ -34,12 +33,9 @@ func (e *memoryEntry) cost() int64 {
 	return int64(len(e.group) + len(e.key) + len(e.value) + entryOverhead)
 }
 
-// NewMemory keeps entries in the process within budget bytes, timed by the clock; nil is the real one.
-func NewMemory(budget int64, now func() time.Time) *Memory {
-	if now == nil {
-		now = time.Now
-	}
-	return &Memory{budget: budget, now: now, entries: map[string]*list.Element{}, groups: map[string]map[string]*list.Element{}, recency: list.New()}
+// NewMemory keeps entries in the process within budget bytes.
+func NewMemory(budget int64) *Memory {
+	return &Memory{budget: budget, entries: map[string]*list.Element{}, groups: map[string]map[string]*list.Element{}, recency: list.New()}
 }
 
 // Get is the value under the key; false for none or an expired one.
@@ -51,7 +47,7 @@ func (m *Memory) Get(_ context.Context, key string) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 	found := entryOf(element)
-	if !m.now().Before(found.expires) {
+	if !time.Now().Before(found.expires) {
 		m.remove(element)
 		return nil, false, nil
 	}
@@ -67,7 +63,7 @@ func (m *Memory) Set(_ context.Context, group, key string, value []byte, ttl tim
 	if element, ok := m.entries[key]; ok {
 		m.remove(element)
 	}
-	kept := &memoryEntry{group: group, key: key, value: value, expires: m.now().Add(ttl)}
+	kept := &memoryEntry{group: group, key: key, value: value, expires: time.Now().Add(ttl)}
 	if kept.cost() > m.budget {
 		return nil
 	}
@@ -92,7 +88,7 @@ func (m *Memory) Delete(_ context.Context, key string) (int, error) {
 	if !ok {
 		return 0, nil
 	}
-	isLive := m.now().Before(entryOf(element).expires)
+	isLive := time.Now().Before(entryOf(element).expires)
 	m.remove(element)
 	if isLive {
 		return 1, nil
@@ -106,7 +102,7 @@ func (m *Memory) DeleteGroup(_ context.Context, group string) (int, error) {
 	defer m.mu.Unlock()
 	dropped := 0
 	for _, element := range m.groups[group] {
-		if m.now().Before(entryOf(element).expires) {
+		if time.Now().Before(entryOf(element).expires) {
 			dropped++
 		}
 		m.remove(element)

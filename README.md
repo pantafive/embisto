@@ -75,6 +75,7 @@ These pages describe main, which can be ahead of the [latest release](https://gi
 - [Caching](docs/caching.md) and [operations](docs/operations.md): metrics and the debug page
 - [Go library](docs/library.md): the pipeline, site providers and layers
 - [Templates](docs/templates.md), [thumbnails](docs/thumbnails.md), [Iframely compatibility](docs/iframely-compat.md), [hardening](docs/hardening.md)
+- [Upgrading](docs/upgrading.md): what to change when you move to a new minor version
 - [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)
 
 ## License

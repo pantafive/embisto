@@ -56,7 +56,7 @@ func debugPage(ctx context.Context, opts embisto.Options, served *api.Thumbnails
 	log.WarnContext(ctx, "the debug page is on, on the internal listener", slog.String("path", "/debug"))
 	opts.Observer = nil
 	// Its own memory of home pages: what it learns must not change what the API serves.
-	opts.HomePages = cache.NewMemory(debugHomePages, nil)
+	opts.HomePages = cache.NewMemory(debugHomePages)
 	page := debug.Page{Core: embisto.New(opts), Log: log}
 	if served != nil {
 		page.Thumbnails = served.Processor

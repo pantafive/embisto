@@ -7,7 +7,7 @@
 - HTTP requests by route and status;
 - outgoing fetches by stage and outcome;
 - provider matches;
-- cache lookups (hit, miss, or stale: found past its expiry), requests coalesced in the instance or across instances, shared locks (acquired, waited, timeout, error), where each TTL came from (origin, min, max, default, failure), and whether the shared cache answers;
+- cache lookups (hit, miss, or stale: found past its expiry), requests coalesced in the instance or across instances, shared locks (acquired, waited, timeout, error), where each TTL came from (origin, max, default, failure), and whether the shared cache answers;
 - thumbnails served, by outcome;
 - every card made afresh, by class and by the provider that shaped it (or `generic`).
 
