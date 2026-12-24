@@ -3,6 +3,7 @@ package cache_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -105,6 +106,20 @@ func TestLayerServesARepeatedFailureWithItsExpiry(t *testing.T) {
 		[]any{card.CodeOf(err), err.Error(), result.Expires, next.calls.Load()})
 }
 
+// A page that answered 410 stays a 410 from the store too; its code alone would make it a 404.
+func TestLayerKeepsWhatThePageAnswered(t *testing.T) {
+	previews := cache.New(released(&card.Error{Code: card.CodeNotFound, PageStatus: http.StatusGone}), memory(), options)
+	req := card.Request{URL: "https://example.com"}
+	var made, kept *card.Error
+
+	_, err := previews.Extract(context.Background(), req)
+	require.ErrorAs(t, err, &made)
+	_, err = previews.Extract(context.Background(), req)
+	require.ErrorAs(t, err, &kept)
+
+	assert.Equal(t, []int{http.StatusGone, http.StatusGone}, []int{made.HTTPStatus(), kept.HTTPStatus()})
+}
+
 // The caller whose request failed once got the failure without its cause, so a log said fetch_failed and not why. The
 // store still keeps no cause: it can name addresses.
 func TestLayerTellsTheCauseOfAFailureOnlyToTheCallerThatMetIt(t *testing.T) {
@@ -183,6 +198,28 @@ func TestLayerGivesEveryCallerOfASharedFailureAnErrorOfItsOwn(t *testing.T) {
 	})
 }
 
+// holding is a store that has the same entry under every key.
+type holding struct {
+	*cache.Memory
+
+	entry string
+}
+
+func (h holding) Get(context.Context, string) ([]byte, bool, error) {
+	return []byte(h.entry), true, nil
+}
+
+// TestLayerReadsAFailureKeptByAnOlderVersion: instances of 0.3 and of this version may share a store.
+func TestLayerReadsAFailureKeptByAnOlderVersion(t *testing.T) {
+	store := holding{memory(), `{"freshness":{"max_age":0,"known":false},"made":"2026-10-13T12:00:00Z","code":"not_found","status":410,"expires_at":"2026-10-13T12:01:00Z"}`}
+
+	_, err := cache.New(released(nil), store, options).Extract(t.Context(), card.Request{URL: "https://example.com"})
+
+	var failed *card.Error
+	require.ErrorAs(t, err, &failed)
+	assert.Equal(t, []any{card.CodeNotFound, http.StatusGone, http.StatusGone}, []any{failed.Code, failed.PageStatus, failed.HTTPStatus()})
+}
+
 func TestLayerKeepsAPreviewAsLongAsItsOriginAllows(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -253,6 +290,27 @@ func TestPurgeDropsEveryVariantOfAURLOrJustOne(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []int{1, 2, 0, 3}, []int{one, rest, none, int(next.purges.Load())})
+}
+
+func TestTheCoreAndTheLayerRefuseAMalformedRequestAlike(t *testing.T) {
+	extractors := map[string]card.Extractor{
+		"core":  embisto.New(embisto.Defaults()),
+		"layer": cache.New(released(nil), memory(), options),
+	}
+	for name, extractor := range extractors {
+		for _, malformed := range []card.Options{{MaxWidth: -1}, {MaxHeight: -1}, {Language: "not a language"}} {
+			t.Run(fmt.Sprintf("%s %+v", name, malformed), func(t *testing.T) {
+				// An address the core refuses to fetch, so that nothing leaves the machine.
+				req := card.Request{URL: "http://127.0.0.1/", Options: malformed}
+
+				_, extracted := extractor.Extract(t.Context(), req)
+				_, purged := extractor.Purge(t.Context(), req)
+
+				assert.Equal(t, []card.Code{card.CodeInvalidRequest, card.CodeInvalidRequest},
+					[]card.Code{card.CodeOf(extracted), card.CodeOf(purged)})
+			})
+		}
+	}
 }
 
 // panicky is an extractor with a bug, as a layer of a library user's own may have.

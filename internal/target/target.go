@@ -1,4 +1,4 @@
-// Package target reads the URL and language of a request as the pipeline does, so that a cache keys equal requests
+// Package target reads a request as the pipeline does, so that a cache keys equal requests
 // written differently alike.
 package target
 
@@ -73,11 +73,28 @@ func parse(raw string) (*url.URL, error) {
 	return target, nil
 }
 
-// Language is a language as the pipeline reads it, so that de and DE share a cache entry; empty for none or a
-// malformed one.
-func Language(raw string) string {
-	if tag, err := language.Parse(raw); err == nil && raw != "" {
-		return tag.String()
+// Read reads a whole request: its URL as Parse does, and its language in canonical form, so that de and DE share a
+// cache entry; empty for none, or for a well-formed one nobody knows. A negative size or a malformed language is
+// invalid_request.
+func Read(req card.Request) (*url.URL, string, error) {
+	parsed, err := Parse(req.URL)
+	if err != nil {
+		return nil, "", err
 	}
-	return ""
+	switch {
+	case req.Options.MaxWidth < 0:
+		return nil, "", &card.Error{Code: card.CodeInvalidRequest, Detail: "max_width is negative"}
+	case req.Options.MaxHeight < 0:
+		return nil, "", &card.Error{Code: card.CodeInvalidRequest, Detail: "max_height is negative"}
+	case req.Options.Language == "":
+		return parsed, "", nil
+	}
+	tag, err := language.Parse(req.Options.Language)
+	if err == nil {
+		return parsed, tag.String(), nil
+	}
+	if _, isUnknown := errors.AsType[language.ValueError](err); isUnknown {
+		return parsed, "", nil
+	}
+	return nil, "", &card.Error{Code: card.CodeInvalidRequest, Detail: "language is not a well-formed BCP 47 tag", Err: err}
 }

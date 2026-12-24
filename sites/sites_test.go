@@ -110,7 +110,7 @@ type refusing struct {
 }
 
 func (r refusing) Fetch(context.Context, *url.URL, string) (card.Response, error) {
-	return card.Response{}, &card.Error{Code: card.CodeFetchFailed, Status: r.status, Err: errors.New("refused")}
+	return card.Response{}, &card.Error{Code: card.CodeFetchFailed, PageStatus: r.status, Err: errors.New("refused")}
 }
 
 func (r refusing) Peek(ctx context.Context, target *url.URL, _ int64) (card.Response, error) {

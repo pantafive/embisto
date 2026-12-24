@@ -58,20 +58,6 @@ type imageOutput struct {
 // retryBusy is how soon a slot frees, for a picture or a preview refused as busy.
 const retryBusy = "1"
 
-// imageRefusals are the codes of the failures of /i/ itself.
-var imageRefusals = []struct {
-	err  error
-	code card.Code
-}{
-	{thumbnails.ErrSignature, card.CodeInvalidSignature},
-	{thumbnails.ErrSize, card.CodeInvalidSize},
-	{thumbnails.ErrSource, card.CodeInvalidURL},
-	{thumbnails.ErrTooLarge, card.CodeImageTooLarge},
-	{thumbnails.ErrTooManyPixels, card.CodeTooManyPixels},
-	{thumbnails.ErrUnsupported, card.CodeUnsupportedImage},
-	{thumbnails.ErrBusy, card.CodeBusy},
-}
-
 // binary is the schema of a picture's bytes.
 var binary = &huma.Schema{Type: huma.TypeString, Format: "binary"}
 
@@ -141,7 +127,10 @@ func (deps Deps) image(ctx context.Context, in *imageInput) (*imageOutput, error
 
 // refuseImage answers a failed picture as problem+json that no cache keeps.
 func (deps Deps) refuseImage(ctx context.Context, err error, observe func(string, thumbnails.Picture)) error {
-	refused := imageRefusalOf(err)
+	refused, ok := errors.AsType[*card.Error](err)
+	if !ok {
+		refused = &card.Error{Code: card.CodeOf(err), Err: err}
+	}
 	observe(string(refused.Code), thumbnails.Picture{})
 	deps.Log.InfoContext(ctx, "no picture", slog.Any("error", refused))
 	problem := problemOf(refused)
@@ -150,16 +139,4 @@ func (deps Deps) refuseImage(ctx context.Context, err error, observe func(string
 		problem.headers.Set("Retry-After", after)
 	}
 	return problem
-}
-
-func imageRefusalOf(err error) *card.Error {
-	for _, known := range imageRefusals {
-		if errors.Is(err, known.err) {
-			return &card.Error{Code: known.code, Err: err}
-		}
-	}
-	if failed, ok := errors.AsType[*card.Error](err); ok {
-		return failed
-	}
-	return &card.Error{Code: card.CodeOf(err), Err: err}
 }

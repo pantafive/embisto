@@ -216,8 +216,8 @@ var statuses = map[card.Code]int{
 // statusOf is the HTTP status of a failure in Iframely's terms: the page's own error status when it answered with
 // one, else the catalogue's as Iframely's clients know it.
 func statusOf(failed *card.Error) int {
-	if failed.Status >= http.StatusBadRequest {
-		return failed.Status
+	if failed.PageStatus >= http.StatusBadRequest {
+		return failed.PageStatus
 	}
 	if status, ok := statuses[failed.Code]; ok {
 		return status

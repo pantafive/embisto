@@ -121,9 +121,9 @@ func youtubeFailure(err error) error {
 	if !errors.As(err, &failed) {
 		return err
 	}
-	switch failed.Status {
+	switch failed.PageStatus {
 	case http.StatusNotFound, http.StatusBadRequest:
-		return &card.Error{Code: card.CodeNotFound, Status: http.StatusNotFound, Err: err}
+		return &card.Error{Code: card.CodeNotFound, PageStatus: http.StatusNotFound, Err: err}
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return nil
 	default:
